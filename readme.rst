@@ -37,10 +37,16 @@ Two cooperating search layers are the centerpiece of the package:
 This hybrid — global structure search plus local surrogate refinement — is what makes
 ``SKSurrogate`` a pipeline *designer* rather than just a hyperparameter tuner.
 
-Since v0.2 the default response surface is a stock, un-tuned RBF Gaussian process (chosen over
-the previous cubic Hilbert polynomial on the evidence of the equal-budget benchmark suite); a
-custom regressor based on Hilbert Space techniques is still available (``HilbertRegressor``),
-and all ``scikit-learn`` regressors are accepted for optimization.
+Since v0.2 the default response surface of the raw search loop is a stock, un-tuned RBF Gaussian
+process (chosen over the previous cubic Hilbert polynomial on the evidence of the equal-budget
+benchmark suite); a custom regressor based on Hilbert Space techniques is still available
+(``HilbertRegressor``), and all ``scikit-learn`` regressors are accepted for optimization.
+
+Pipeline searches built through ``AML`` or the web UI pick one of six maintained surrogate
+families instead — ``gpr``, ``krr``, ``svr``, ``gpr_ard``, ``poly3`` or ``bayesridge`` — via
+``build_surrogate("<family>", itrs=30)``; each family's inner grid and the selection advice are in
+the documentation's *Surrogate* page (``docs/surrogate.rst``), and ``SURROGATE_ESTIMATORS`` is the
+single registry the library, the API and the Experiments dropdown all read.
 
 Understand what you tuned
 -------------------------

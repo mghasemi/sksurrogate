@@ -777,6 +777,9 @@ export default function ExperimentsPage() {
               <option value="gpr">GPR</option>
               <option value="krr">KRR</option>
               <option value="svr">SVR</option>
+              <option value="gpr_ard">GPR (ARD)</option>
+              <option value="poly3">Poly-3 ridge</option>
+              <option value="bayesridge">Bayesian ridge</option>
             </select>
           </div>
           <div className="field">

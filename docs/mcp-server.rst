@@ -21,6 +21,13 @@ This pulls ``httpx`` and the official ``mcp`` SDK (2.x) into your environment;
 the package itself is importable without them — only *running* the server needs
 the extra. The console script is ``sksurrogate-mcp``.
 
+The Docker images copy the package so the distribution installs cleanly, but
+they deliberately do **not** install its dependencies (everything in the image
+comes from ``requirements.txt``). To use the MCP server against a containerised
+API, build with the extra — ``docker compose --profile prod build
+--build-arg EXTRAS="httpx mcp"`` — or run the server from a source checkout
+pointed at the container's published port.
+
 Configure
 ---------
 

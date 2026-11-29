@@ -76,7 +76,8 @@ class RunExperimentRequest(BaseModel):
     random_state: int | None = None
     owner: str | None = None
     run_id: str | None = None
-    surrogate_estimator: str = "gpr"  # one regressor applied to every candidate pipeline (gpr|krr|svr)
+    surrogate_estimator: str = "gpr"  # one regressor applied to every candidate pipeline
+    # (gpr|krr|svr|gpr_ard|poly3|bayesridge; validated against SURROGATE_FAMILIES)
     surrogate_itrs: int = 30  # surrogate-search iterations
     surrogate_sampling: str = "BoxSample"  # BoxSample | CompactSample | SphereSample
     surrogate_min_random_evals: int = 10  # random initial sample size before surrogate exploitation

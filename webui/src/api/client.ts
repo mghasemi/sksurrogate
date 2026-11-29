@@ -2552,7 +2552,8 @@ export interface RunExperimentRequest {
   random_state?: number | null;
   owner?: string | null;
   run_id?: string | null;
-  /** Single surrogate estimator applied to every candidate pipeline: gpr|krr|svr. */
+  /** Single surrogate estimator applied to every candidate pipeline:
+   *  gpr|krr|svr|gpr_ard|poly3|bayesridge. */
   surrogate_estimator?: string;
   /** Surrogate-search iterations (default 30). */
   surrogate_itrs?: number;

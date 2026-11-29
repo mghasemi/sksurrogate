@@ -10,7 +10,17 @@ from .structsearch import (
     SurrogateRandomCV,
     SearchStopped,
 )
-from .surrogate_family import SURROGATE_ESTIMATORS, SURROGATE_SAMPLERS, build_surrogate
+from .surrogate_family import (
+    ARDGaussianProcessRegressor,
+    SURROGATE_ESTIMATORS,
+    SURROGATE_SAMPLERS,
+    SURROGATE_TUNING,
+    build_surrogate,
+    gpr_param_distributions,
+    krr_param_distributions,
+    poly3_param_distributions,
+    svr_param_distributions,
+)
 from .NpyProximation import (
     Infinitesimal,
     Measure,
@@ -153,7 +163,13 @@ __all__ = [
     "CorrelationThreshold",
     "SURROGATE_ESTIMATORS",
     "SURROGATE_SAMPLERS",
+    "SURROGATE_TUNING",
+    "ARDGaussianProcessRegressor",
     "build_surrogate",
+    "gpr_param_distributions",
+    "krr_param_distributions",
+    "poly3_param_distributions",
+    "svr_param_distributions",
     "build_cv",
     "cv_param_defs",
     "cv_to_spec",

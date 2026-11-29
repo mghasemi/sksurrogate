@@ -66,7 +66,18 @@ The production image serves the built UI and the API from one port, runs as a
 non-root user, reports health at ``/api/health``, and keeps data in the named
 volume ``sksurrogate-data`` (``/data``). Set ``SKSURROGATE_API_KEY`` for any
 non-local deployment. Optional Python packages can be added at build time with
-``--build-arg EXTRAS="pkg1 pkg2"``.
+``--build-arg EXTRAS="pkg1 pkg2"`` (for example ``EXTRAS="httpx mcp"`` to make
+the ``sksurrogate-mcp`` console script usable inside the image).
+
+.. note::
+
+   The API serves the **built** single-page app from ``webui/dist`` (override
+   with ``SKSURROGATE_WEBUI_DIST``), not the TypeScript sources. If you run the
+   API process directly and change anything under ``webui/src``, rebuild the
+   bundle first — ``cd webui && npm run build`` — then hard-refresh the browser;
+   otherwise the page keeps rendering the previous build. The ``dev`` compose
+   profile runs Vite instead, which compiles the sources on the fly and needs
+   no build step.
 
 For a local walkthrough, download the
 :download:`training CSV <ui-manual-example.csv>` and the separate
@@ -574,14 +585,28 @@ Then configure the run:
    exhaustively enumerating the whole space; **Exhaustive search** evaluates
    every admissible pipeline. EOA honours **Max generation** and **Num
    parents**; exhaustive ignores them.
-4. Configure the **Surrogate**. One estimator is chosen per experiment from
-   the dropdown (GPR, KRR or SVR — the list is meant to grow), alongside
-   ``itrs`` (default 30), ``sampling`` (default ``BoxSample``;
+4. Configure the **Surrogate**. One estimator is chosen per experiment from the
+   dropdown, which mirrors ``SKSurrogate.SURROGATE_ESTIMATORS``:
+
+   * **GPR** (``gpr``) — Gaussian process with a response-normalized prior and a
+     kernel searched over Matern smoothness, length scale and noise (default);
+   * **KRR** (``krr``) — kernel ridge over a Matern + periodic
+     (``ExpSineSquared``) kernel;
+   * **SVR** (``svr``) — support-vector regression over RBF/sigmoid kernels;
+   * **GPR (ARD)** (``gpr_ard``) — Gaussian process with one Matern length scale
+     per hyperparameter, built at fit time; the safest choice when the pipeline
+     mixes hyperparameters on different scales;
+   * **Poly-3 ridge** (``poly3``) — degree-3 polynomial ridge: the cheapest
+     smooth surface, and the closest to the legacy ``HilbertRegressor(deg=3)``;
+   * **Bayesian ridge** (``bayesridge``) — linear-Gaussian baseline.
+
+   Alongside it, ``itrs`` (default 30), ``sampling`` (default ``BoxSample``;
    ``CompactSample`` and ``SphereSample`` are also available), and
    ``min_random_evals`` (default 10 — the number of random initial
    hyperparameter samples before the surrogate is exploited). The chosen
    surrogate tunes the hyperparameters of *every* pipeline the search
-   evaluates.
+   evaluates. Exact grids, inner-search budgets and selection advice are in
+   :doc:`surrogate`.
 5. **Execution backend** chooses **Local** (thread pool in the API process) or
    **Dask**. The API image ships ``dask[distributed]``; a Dask job runs on a
    local cluster sized by the compute budget and tears it down afterwards. The

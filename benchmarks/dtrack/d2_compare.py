@@ -1,11 +1,16 @@
-"""D2 — Head-to-head surrogate comparison (Hilbert vs GP vs RF) + regime map.
+"""D2 — Head-to-head surrogate comparison (Hilbert vs GP vs RF vs library families).
 
-Fits three surrogate *regressors* on the same training samples drawn from the
-closed-form synthetic objectives and measures RMSE on a dense test grid:
+Fits surrogate *regressors* on the same training samples drawn from the
+closed-form synthetic objectives and measures RMSE on a dense test grid.
 
-- ``HilbertRegressor(deg=3)``  (the custom Hilbert-space method)
-- ``GaussianProcessRegressor`` (RBF kernel, stock sklearn)
-- ``RandomForestRegressor``   (100 trees, stock sklearn)
+Two groups are compared:
+
+- the classical three: ``HilbertRegressor(deg=3)`` (the custom Hilbert-space
+  method), a stock ``GaussianProcessRegressor`` and a stock
+  ``RandomForestRegressor`` (100 trees);
+- the selectable families that ship with the search itself, taken straight from
+  ``SKSurrogate.build_surrogate`` so the benchmark cannot drift from the library:
+  ``gpr``, ``krr``, ``svr``, ``gpr_ard``, ``poly3``, ``bayesridge``.
 
 The regime grid spans objective family x dimension x sample size x noise. For
 each cell the mean RMSE over repeated draws is recorded, and the winning
@@ -20,8 +25,11 @@ CSV aggregate). Raw dirs are git-ignored; aggregates are promoted into docs.
 
 Usage::
 
-    python -m benchmarks.dtrack.d2_compare            # full matrix
-    python -m benchmarks.dtrack.d2_compare --smoke    # tiny subset (fast)
+    python -m benchmarks.dtrack.d2_compare                 # classical three
+    python -m benchmarks.dtrack.d2_compare --smoke         # tiny fast subset
+    python -m benchmarks.dtrack.d2_compare --families      # + library families
+    python -m benchmarks.dtrack.d2_compare --smoke --families
+    python -m benchmarks.dtrack.d2_compare --surrogates gpr_ard,poly3
 """
 
 from __future__ import annotations
@@ -45,7 +53,20 @@ NOISE_LEVELS = [0.0, 0.05]
 REPS = 10
 TEST_N = 2000
 
+#: Classical comparator set (default, keeps the historic regime map comparable).
 SURROGATES = ["hilbert", "gp", "rf"]
+
+
+def library_families() -> list[str]:
+    """Surrogate families the search itself can be configured with."""
+    from SKSurrogate import SURROGATE_ESTIMATORS
+
+    return list(SURROGATE_ESTIMATORS)
+
+
+def available_surrogates() -> list[str]:
+    """Every regressor name this benchmark can build."""
+    return SURROGATES + library_families()
 
 
 def _make_regressor(name: str):
@@ -61,7 +82,15 @@ def _make_regressor(name: str):
         from sklearn.ensemble import RandomForestRegressor
 
         return RandomForestRegressor(n_estimators=100, random_state=0)
-    raise ValueError(name)
+    if name in library_families():
+        # Reuse the exact estimator the pipeline search consumes (an inner
+        # RandomizedSearchCV for the tuned families, the plain estimator
+        # otherwise), so a change in the library shows up in this benchmark.
+        from SKSurrogate import build_surrogate
+
+        regressor, _itrs, _sampler, _solver = build_surrogate(name)[0]
+        return regressor
+    raise ValueError(f"unknown surrogate {name!r}; choose from {available_surrogates()}")
 
 
 def _fit_rmse(reg, X, y, Xtest, ytest):
@@ -75,7 +104,8 @@ def _fit_rmse(reg, X, y, Xtest, ytest):
         return None
 
 
-def run_d2(smoke: bool = False) -> list[dict]:
+def run_d2(smoke: bool = False, surrogates: list[str] | None = None) -> list[dict]:
+    surrogates = list(surrogates) if surrogates else list(SURROGATES)
     rows: list[dict] = []
     n_levels = N_LEVELS if not smoke else [N_SMALL, N_MED]
     noise_levels = NOISE_LEVELS if not smoke else [0.0, 0.05]
@@ -92,7 +122,7 @@ def run_d2(smoke: bool = False) -> list[dict]:
                         rng = np.random.default_rng(rep)
                         X = sample_domain(n, d, rng)
                         y = f(X) + (sigma * rng.standard_normal(n) if sigma > 0 else 0.0)
-                        for sname in SURROGATES:
+                        for sname in surrogates:
                             reg = _make_regressor(sname)
                             rmse = _fit_rmse(reg, X, y, Xtest, ytest)
                             rows.append({
@@ -103,13 +133,36 @@ def run_d2(smoke: bool = False) -> list[dict]:
     return rows
 
 
+def _parse_surrogates(spec: str, include_families: bool) -> list[str]:
+    if spec:
+        names = [name.strip() for name in spec.split(",") if name.strip()]
+        unknown = [name for name in names if name not in available_surrogates()]
+        if unknown:
+            raise SystemExit(
+                f"unknown surrogate(s) {unknown}; choose from {available_surrogates()}"
+            )
+        return names
+    return available_surrogates() if include_families else list(SURROGATES)
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="D2 surrogate head-to-head")
     ap.add_argument("--smoke", action="store_true", help="tiny fast subset")
+    ap.add_argument(
+        "--families",
+        action="store_true",
+        help="also benchmark the SKSurrogate search families (gpr, krr, svr, gpr_ard, poly3, bayesridge)",
+    )
+    ap.add_argument(
+        "--surrogates",
+        default="",
+        help="comma-separated explicit list, overrides --families",
+    )
     args = ap.parse_args(argv)
 
+    surrogates = _parse_surrogates(args.surrogates, args.families)
     t0 = time.perf_counter()
-    rows = run_d2(smoke=args.smoke)
+    rows = run_d2(smoke=args.smoke, surrogates=surrogates)
     OUT_ROOT.mkdir(parents=True, exist_ok=True)
 
     import csv
@@ -119,7 +172,7 @@ def main(argv: list[str] | None = None) -> int:
         w.writeheader()
         w.writerows(rows)
     (OUT_ROOT / "d2_manifest.json").write_text(
-        json.dumps({"smoke": args.smoke, "n_cells": len(rows),
+        json.dumps({"smoke": args.smoke, "surrogates": surrogates, "n_cells": len(rows),
                     "elapsed_s": round(time.perf_counter() - t0, 1)}, indent=2),
         encoding="utf-8",
     )
@@ -137,7 +190,7 @@ def main(argv: list[str] | None = None) -> int:
         print("Regime map (mean RMSE; * = winner):")
         for (fam, d, n, sig), sub in g.groupby(["family", "dim", "n", "sigma"]):
             line = f"{fam:8s} d={d} n={n:4d} sig={sig:.2f}: "
-            for sname in SURROGATES:
+            for sname in surrogates:
                 row = sub[sub["surrogate"] == sname]
                 if row.empty:
                     continue
@@ -145,6 +198,17 @@ def main(argv: list[str] | None = None) -> int:
                 star = "*" if row["is_winner"].iloc[0] else " "
                 line += f"{sname}={v:.4f}{star}  "
             print(line)
+
+        print("\nMean RMSE by surrogate (all cells):")
+        stats = ok.groupby("surrogate")["rmse"].agg(["mean", "median", "count"])
+        for sname in surrogates:
+            if sname not in stats.index:
+                print(f"  {sname:12s} no successful fits")
+                continue
+            row = stats.loc[sname]
+            print(f"  {sname:12s} mean={row['mean']:.4f}  "
+                  f"median={row['median']:.4f}  cells={int(row['count'])}")
+
     fail_rate = 1.0 - df["ok"].mean()
     print(f"\nfit-failure rate across all cells: {fail_rate:.3f}")
     print(f"wrote {len(rows)} cells -> {OUT_ROOT}")
