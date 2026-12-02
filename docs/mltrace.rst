@@ -171,7 +171,9 @@ intentionally converts the encoded matrix to an array before estimator fitting.
             'var_smoothing': Real(1.e-9, 2.e-1)
         },
         'sklearn.linear_model.LogisticRegression': {
-            'penalty': Categorical(["l1", "l2"]),
+            # sklearn 1.8 replaced the penalty axis with l1_ratio ('penalty' is
+            # removed in 1.10); AML pins a solver that can run the L1 end.
+            'l1_ratio': Categorical([0.0, 1.0]),
             'C': Real(1.e-6, 10.),
             "class_weight": HDReal((1.e-5, 1.e-5), (20., 20.))
         },
