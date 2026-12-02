@@ -1029,6 +1029,19 @@ saved as a versioned ``.bundle`` file. You can also:
   ranking by ``mae`` compares backtested bundles only;
 * use **Preserve snapshot** for a legacy tracking snapshot, or recover an
   existing snapshot into a new bundle version;
+* click **Import bundle** to bring a model produced on another instance into the
+  current task (administrators only). Choose the ``.bundle`` file and, when you
+  have it, the matching ``.bundle.manifest.json`` sidecar; then click
+  **Inspect**. The dialog shows the admission report — origin task and version,
+  creation time, the estimator class and feature count, whether the checksum
+  verified, which metrics the artifact carries, any dependency-version skew, and
+  warnings — and only then does **Import** write anything. A bundle trained for
+  a different task is refused unless you tick **Adopt**; an existing version is
+  never overwritten (a collision becomes
+  ``<version>-import-<timestamp>``); the import is recorded in the audit trail as
+  *imported*, and the metrics it carries stay labelled as measured elsewhere.
+  A bundle is a pickle, so import only files from an instance you trust — the
+  server runs an isolated preflight, but that is containment, not a sandbox;
 * download the bundle or export it to an MLflow-compatible model directory.
 
 Bundles with a named alias (set with **Model aliases** on the Registry &

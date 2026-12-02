@@ -54,6 +54,7 @@ the ``sksurrogate-data`` volume (``/data``). The Compose file forwards
 ``SKSURROGATE_SESSION_TTL``, ``SKSURROGATE_SESSION_COOKIE_SECURE``,
 ``SKSURROGATE_API_CORS_ORIGINS``, ``SKSURROGATE_MAX_UPLOAD_MB`` (largest
 accepted upload, default 256 MB, enforced while streaming with 413),
+``SKSURROGATE_ALLOW_BUNDLE_IMPORT`` (set to ``0`` to disable bundle import),
 ``SKSURROGATE_RATE_LIMIT`` (opt-in token buckets) with
 ``SKSURROGATE_RATE_LIMIT_JOBS_PER_MINUTE`` and
 ``SKSURROGATE_RATE_LIMIT_INFERENCE_PER_MINUTE`` into the container. Set the key
@@ -378,6 +379,27 @@ dataset fingerprints stay valid.
     and last 25 entries); the ZIP's JSON and Markdown retain the complete data.
     Non-finite interval previews are not plotted, but remain in the full results. The files are retained in
     ``reports/<task>/<job>`` under API home and removed by task data reset.
+
+``POST /api/bundles/{task_name}/import``
+    Admit an uploaded ``.bundle`` (multipart: ``file`` required, ``sidecar``
+    optional, plus ``version``, ``adopt_task`` and ``dry_run`` form fields).
+    Administrators only. A bundle is a joblib pickle, so loading it runs code
+    from the file with this process's privileges: the body is size-capped by
+    ``SKSURROGATE_MAX_UPLOAD_MB``, staged under ``<api_home>/.import/``, sniffed
+    for a pickle header, checked against its manifest checksum when supplied,
+    and loaded once **in a disposable child process** with a scrubbed
+    environment and a timeout before it is admitted. That preflight is
+    containment, not a sandbox: only import bundles from an instance you trust.
+    ``SKSURROGATE_ALLOW_BUNDLE_IMPORT=0`` disables the route.
+
+    Admission policy: a bundle whose ``task_name`` differs from the route's task
+    is refused (409) unless ``adopt_task=true``; an existing ``model_version`` is
+    never overwritten (a collision mints ``<version>-import-<timestamp>``);
+    ``created_at``, ``metrics``, ``dependencies`` and ``dataset_fingerprint`` are
+    preserved verbatim and the event is recorded as
+    ``metadata["import"]``/an ``import`` audit event — never as a measurement
+    made here. ``dry_run=true`` runs every check and returns the report
+    (origin task/version, integrity, dependency skew, warnings) without writing.
 
 ``GET /api/bundles/{task_name}/{model_version}/pipeline``
     Return scikit-learn's HTML representation of the stored estimator, including

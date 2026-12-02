@@ -6,6 +6,8 @@ database or object storage is required for v1.
 """
 
 import os
+import shutil
+import time
 from pathlib import Path
 
 from .safety import safe_segment
@@ -230,7 +232,32 @@ class Settings:
             self.serving_dir,
         ):
             directory.mkdir(parents=True, exist_ok=True)
+        self._prune_import_staging()
         return self
+
+    def _prune_import_staging(self, max_age_s=86400):
+        """Drop quarantined uploads left behind by a crashed import.
+
+        ``api.bundle_import`` removes its staging directory in a ``finally``; a
+        hard kill can still leave a hostile pickle on disk, so anything older
+        than a day is deleted at startup. Failures are ignored — a stale staging
+        file must never stop the API from starting.
+        """
+        staging = self.import_staging_dir
+        if not staging.is_dir():
+            return
+        cutoff = time.time() - max_age_s
+        for entry in staging.iterdir():
+            try:
+                if entry.stat().st_mtime < cutoff:
+                    shutil.rmtree(entry, ignore_errors=True)
+            except OSError:
+                continue
+
+    @property
+    def import_staging_dir(self):
+        """Quarantine for uploaded bundles; see :mod:`api.bundle_import`."""
+        return self.root / ".import"
 
     def task_dataset_dir(self, task_name):
         return self.datasets_dir / safe_segment(task_name, "task name")
