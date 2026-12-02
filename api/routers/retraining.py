@@ -26,7 +26,7 @@ from ..deps import bad_request, not_found, open_tracker, task_access
 from ..jobs import dask_available, job_manager
 from ..partitions import resolve_partition
 from ..routers.experiments import ParamValue, _dump_config
-from ..training import fit_baseline_bundle, fit_experiment_bundle
+from ..training import fit_baseline_bundle, fit_experiment_bundle, require_registered_dataset
 
 router = APIRouter(prefix="/api/retraining", tags=["retraining"], dependencies=[Depends(task_access)])
 
@@ -135,6 +135,10 @@ def run_retraining(task_name: str, body: RunRetrainingRequest):
         raise bad_request("trigger must be one of always, scheduled, on_data")
     if body.backend == "dask" and not dask_available():
         raise HTTPException(status_code=503, detail="Dask backend requested but dask.distributed is not installed")
+    # A retraining job that triggers on data still needs a dataset to fit; without
+    # this the request would be accepted and the job would die with the same
+    # "No dataset registered" 404 that only shows up in the job log.
+    require_registered_dataset(task_name)
 
     def make_job(job_id):
         checkpoint_dir = settings.task_checkpoint_dir(task_name, job_id)

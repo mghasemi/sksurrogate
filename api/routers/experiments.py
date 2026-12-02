@@ -27,6 +27,7 @@ from ..training import (
     SURROGATE_SAMPLERS,
     fit_experiment_bundle,
     fit_pipeline_bundle,
+    require_registered_dataset,
     scoring_display,
     standard_scoring_options,
 )
@@ -252,6 +253,7 @@ def submit_experiment(task_name, body, *, checkpoint_job_id=None, run_id=None):
                 ),
             )
 
+    require_registered_dataset(task_name)
     train_partition = resolve_partition(task_name, body.train_partition)
 
     def make_job(job_id):
@@ -398,6 +400,7 @@ def submit_optimize_pipeline(task_name, body, *, checkpoint_job_id=None, run_id=
     """
     if not body.seq:
         raise bad_request("seq must name at least one component")
+    require_registered_dataset(task_name)
     config = _dump_config(body.config)
     effective_run_id = run_id or body.run_id
     train_partition = resolve_partition(task_name, body.train_partition)

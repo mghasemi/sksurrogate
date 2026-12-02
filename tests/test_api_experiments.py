@@ -83,6 +83,22 @@ def test_config_and_preset_are_exclusive(client):
     assert client.post("/api/experiments/t/run", json={}).status_code == 422
 
 
+def test_run_refuses_a_task_without_a_dataset(client):
+    """The 404 must arrive on the request, not inside a job that then dies.
+
+    A job created for an unregistered task failed at ``get_registered_target``
+    before EOA wrote a checkpoint, so the only trace was a log line and a
+    "resume" that answered "no EOA checkpoint". Nothing is enqueued now.
+    """
+    body = {"preset": "classification", "strategy": "exhaustive", "length": 1}
+    response = client.post("/api/experiments/ghost/run", json=body)
+    assert response.status_code == 404, response.text
+    assert "No dataset registered for task 'ghost'" in response.json()["detail"]
+    assert [job for job in client.get("/api/jobs").json()["jobs"] if job["task_name"] == "ghost"] == []
+    # No task directory is created as a side effect of the rejected request.
+    assert not settings.mltrace_db_path("ghost").exists()
+
+
 def test_preset_run_produces_bundle(client):
     _register(client, "quick")
     body = {"preset": "classification", "strategy": "exhaustive", "length": 1, "random_state": 0}

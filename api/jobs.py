@@ -213,14 +213,14 @@ class JobManager:
         record = self._read_record(path)
         if record is None:
             return None
-        return public_record(read_artifact("job", record))
+        return self._note_checkpoint(public_record(read_artifact("job", record)))
 
     def list(self, task_name=None):
         records = []
         for path in settings.jobs_dir.glob("*.json"):
             record = self._read_record(path)
             if record is not None:
-                records.append(public_record(read_artifact("job", record)))
+                records.append(self._note_checkpoint(public_record(read_artifact("job", record))))
         if task_name is not None:
             records = [record for record in records if record["task_name"] == task_name]
         return sorted(
@@ -228,6 +228,30 @@ class JobManager:
             key=lambda record: record.get("created_at") or "",
             reverse=True,
         )
+
+    def _note_checkpoint(self, record):
+        """Publish whether the checkpoint a resume needs actually exists.
+
+        ``resumable`` is decided at submit time from the saved request; whether EOA
+        ever wrote a file is only knowable later. A job that died before the search
+        started (no dataset, a bad preset) therefore still reported ``resumable``
+        and could only ever answer 409 — the UI offered a button that could not
+        work. The flag stays as recorded (history is not rewritten); this read-time
+        ``checkpoint_ready`` tells the truth about the files on disk.
+        """
+        if not isinstance(record.get("resume"), dict):
+            record["checkpoint_ready"] = None
+            return record
+        if record.get("status") in ("queued", "running"):
+            record["checkpoint_ready"] = None  # still running: it may yet write one
+            return record
+        checkpoint_id = record["resume"].get("checkpoint_job_id") or record.get("job_id")
+        try:
+            directory = settings.task_checkpoint_dir(record.get("task_name") or "", checkpoint_id)
+            record["checkpoint_ready"] = any(directory.glob("*.eoa"))
+        except Exception:  # noqa: BLE001 - a bad record must not break the job list
+            record["checkpoint_ready"] = None
+        return record
 
     def rename(self, job_id, label, *, actor=None):
         """Set (or clear, with ``None``) the job's custom label and return the record.

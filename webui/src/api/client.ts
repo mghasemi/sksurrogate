@@ -168,6 +168,12 @@ export interface JobRecord {
   error: string | null;
   /** Present when the job can be resumed (saved request + checkpoint). */
   resumable?: boolean;
+  /**
+   * Whether the ``*.eoa`` checkpoint a resume needs is on disk. ``null`` means the
+   * job is still running (it may yet write one); ``false`` means resume can only
+   * answer 409, so the UI does not offer it.
+   */
+  checkpoint_ready?: boolean | null;
   /** Set while a stop request is pending / once it was honoured. */
   stop?: { mode: "pause" | "cancel"; requested_by?: string | null; requested_at?: string | null; stopped_at?: string | null };
   stop_requested_at?: string | null;

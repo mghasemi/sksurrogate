@@ -548,6 +548,19 @@ deadline; the checkpoint written so far is kept either way.
     when the checkpoint is gone, when another job still owns it (live or
     completed), or when the job is currently live.
 
+    A job that died *before* EOA started — no registered dataset for its task, a
+    preset that does not fit the target — never wrote an ``*.eoa`` file, so the
+    saved request exists without a checkpoint. The 409 quotes the recorded
+    failure (its last traceback line) instead of implying the file went missing,
+    and the job record carries a read-time ``checkpoint_ready`` flag (``false``
+    when there is nothing on disk, ``null`` while the job still runs) so the UI
+    does not offer a *Resume* button that cannot work.
+
+    Work that needs data is refused at submission. ``run_experiment``,
+    ``optimize-pipeline`` and retraining answer ``404 No dataset registered for
+    task 'X'`` before a job is created, instead of accepting the request and
+    failing inside the worker where only the job log would show it.
+
 The search side is a ``stop_check`` callable threaded from ``AML`` into every
 ``SurrogateRandomCV`` stage; it raises ``SearchStopped`` between candidate
 evaluations. ``SearchStopped`` is deliberately not a ``ValueError`` — the

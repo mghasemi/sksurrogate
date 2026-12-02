@@ -183,7 +183,15 @@ def resume_job(job_id: str):
         raise HTTPException(status_code=409, detail="This experiment has no checkpoint reference")
     checkpoint_dir = settings.task_checkpoint_dir(record["task_name"], checkpoint_job_id)
     if not checkpoint_dir.is_dir() or not any(checkpoint_dir.glob("*.eoa")):
-        raise HTTPException(status_code=409, detail="No EOA checkpoint is available for this experiment")
+        # Say what actually happened. The common case is not a lost file: the run
+        # failed before the search started (a missing dataset, a bad preset), so
+        # EOA never wrote anything — and "no checkpoint is available" sounds like
+        # something the user could go and find.
+        detail = "This job has no EOA checkpoint to resume from"
+        recorded = str(record.get("error") or "").strip().splitlines()
+        if recorded:
+            detail += " — the run failed before one was written: %s" % recorded[-1].strip()[:300]
+        raise HTTPException(status_code=409, detail=detail)
     related_jobs = job_manager.list(record["task_name"])
     for related in related_jobs:
         related_resume = related.get("resume")

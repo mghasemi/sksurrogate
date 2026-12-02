@@ -599,6 +599,29 @@ def load_partition(task_name, partition):
     return drop_ignored(frame, read_ignored_columns(task_name))
 
 
+def require_registered_dataset(task_name):
+    """Refuse to enqueue work for a task that has no dataset.
+
+    Submitting an experiment or a retraining job for a task with no registered
+    data used to be accepted; the job then died inside the fit with
+    ``404: No dataset registered for task 'X'`` — before EOA wrote anything — so
+    the failure only existed as a job-log line and a later "resume" answered
+    "no EOA checkpoint", which reads like a lost file rather than a task that
+    never had data. One metadata read here turns the same condition into an
+    immediate 404 on the request.
+
+    Guarded on the tracking database so a mistyped task name is not answered by
+    *creating* an empty task database as a side effect.
+    """
+    try:
+        registered = settings.mltrace_db_path(task_name).exists()
+    except OSError:
+        registered = False
+    if not registered:
+        raise not_found("No dataset registered for task %r" % task_name)
+    get_registered_target(task_name)
+
+
 def get_registered_target(task_name):
     with open_tracker(task_name) as tracker:
         metadata = tracker.GetMetadata()
