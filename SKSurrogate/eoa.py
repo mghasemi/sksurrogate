@@ -6,6 +6,7 @@ elitism operators.
 """
 
 import logging
+from time import monotonic as _monotonic
 
 from ._logutil import emit, get_logger
 
@@ -85,6 +86,11 @@ class EOA(object):
         max_generations = _resolve_alias(
             "max_generations", max_generations, "max_generation", 50
         )
+        #: Wall-clock budget for the whole run, in seconds (``None`` = unlimited).
+        #: Enforced between generations by a :class:`TimeLimitTermination`
+        #: combined with the generation cap, so a slow pipeline cannot hold the
+        #: search open past the deadline by much more than one generation.
+        time_limit = kwargs.pop("time_limit", None)
 
         self.population = population
         self.random_state = kwargs.pop("random_state", None)
@@ -93,7 +99,15 @@ class EOA(object):
         self.fitness = fitness
         self.recomb = kwargs.pop("recomb", UniformCrossover)(**kwargs)
         self.mutation = kwargs.pop("mutation", Mutation)(**kwargs)
-        self.termination = kwargs.pop("termination", MaxGenTermination)(**kwargs)
+        termination_cls = kwargs.pop("termination", None)
+        self.termination = (termination_cls or MaxGenTermination)(**kwargs)
+        if time_limit is not None and termination_cls is None:
+            self.termination = AnyTermination(
+                MaxGenTermination(**kwargs), TimeLimitTermination(time_limit=time_limit)
+            )
+        self.time_limit = time_limit
+        #: Set by :meth:`__call__` to ``"max_generations"`` or ``"time_limit"``.
+        self.termination_reason = None
         self.elitism = kwargs.pop("elitism", Elites)(**kwargs)
         self.population_size = len(self.population)
         self.parents_porp = parents_prop
@@ -270,6 +284,13 @@ class EOA(object):
             self.parents = self.children
             #if tqdm is not None:
             #    pbar.update(1)
+        # Record the verdict under both spellings used elsewhere in the library:
+        # EOA-level ``termination_reason`` and the operator's own ``reason``.
+        if self.termination_reason is None:
+            reporter = getattr(self.termination, "reason", None)
+            self.termination_reason = (
+                reporter(self) if callable(reporter) else (reporter or "completed")
+            )
 
 
 class UniformRand(object):
@@ -293,6 +314,9 @@ class UniformRand(object):
 class MaxGenTermination(object):
     """Stop when ``ref.generation_num`` reaches ``ref.max_generations``."""
 
+    #: Value recorded on ``EOA.termination_reason`` when this operator stops a run.
+    reason = "max_generations"
+
     def __init__(self, **kwargs):
         pass
 
@@ -301,6 +325,59 @@ class MaxGenTermination(object):
         if ref.generation_num < ref.max_generations:
             return False
         return True
+
+
+class TimeLimitTermination(object):
+    """Stop when the run's wall-clock budget is exhausted.
+
+    The clock starts on the first call, not at construction: a tiny limit then
+    still lets the first generation evaluate (so a run can report *something*
+    instead of failing with "no candidate pipelines"). A limit of ``None``
+    never fires.
+
+    The budget is per run attempt: a resumed run starts a fresh clock, which is
+    what makes "pause, then resume with another 30 minutes" possible.
+    """
+
+    reason = "time_limit"
+
+    def __init__(self, time_limit=None, clock=None, **kwargs):
+        self.time_limit = time_limit
+        self._clock = clock or _monotonic
+        self._started = None
+
+    def __call__(self, ref, *args, **kwargs):
+        """Return ``True`` once ``time_limit`` seconds have elapsed."""
+        if self.time_limit is None:
+            return False
+        now = self._clock()
+        if self._started is None:
+            self._started = now
+            return False
+        return (now - self._started) >= float(self.time_limit)
+
+
+class AnyTermination(object):
+    """Stop as soon as **any** wrapped operator says stop.
+
+    Combined with :class:`MaxGenTermination` this gives "run at most N
+    generations, and no longer than T seconds" without changing the default
+    behaviour for callers that pass no time limit.
+    """
+
+    def __init__(self, *operators, **kwargs):
+        self.operators = list(operators)
+
+    def __call__(self, ref, *args, **kwargs):
+        """Return ``True`` when the first operator that fires reports stop."""
+        return any(operator(ref) for operator in self.operators)
+
+    def reason(self, ref):
+        """Name the operator that stopped the run (``None`` if none fired)."""
+        for operator in self.operators:
+            if operator(ref):
+                return getattr(operator, "reason", None)
+        return None
 
 
 class UniformCrossover(object):

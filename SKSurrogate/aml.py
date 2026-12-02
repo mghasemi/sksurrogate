@@ -997,6 +997,13 @@ class AML(BaseEstimator):
         mutation_prob = kwargs.pop("mutation_prob", 0.1)
         # Allow an explicit fit-level override; otherwise use the AML-level flag.
         resume = kwargs.pop("resume", self.resume)
+        # Wall-clock budget: a fit-level override wins, else the AML-level value.
+        # Without it, EOA runs until ``max_generations`` no matter how slow each
+        # candidate pipeline turns out to be.
+        time_limit = kwargs.pop("time_limit", self.time_limit)
+        from time import monotonic
+
+        started = monotonic()
         _eoa = EOA(
             population=Pop,
             fitness=_eval,
@@ -1006,9 +1013,29 @@ class AML(BaseEstimator):
             check_point=self.check_point,
             resume=resume,
             random_state=self.random_state,
+            time_limit=time_limit,
             **kwargs
         )
         _eoa()
+        self.termination_reason = getattr(_eoa, "termination_reason", None) or "completed"
+        self.summary_ = {
+            "termination_reason": self.termination_reason,
+            "status": "completed" if self.termination_reason == "max_generations" else "terminated",
+            "budget": {
+                "time_limit": time_limit,
+                "max_generations": getattr(_eoa, "max_generations", None),
+                "max_evals": self.max_evals,
+                "cpu_limit": self.cpu_limit,
+                "memory_limit": self.memory_limit,
+                # Generations completed and candidate pipelines evaluated: the two
+                # counts that stay meaningful after the run (raw fitness calls
+                # are not recoverable afterwards).
+                "iterations": getattr(_eoa, "generation_num", 0),
+                "evaluations": len(self.evaluation_history_),
+                "elapsed_seconds": monotonic() - started,
+            },
+            "current_value": None,
+        }
         self._set_best_candidate()
         return self
 
