@@ -203,7 +203,8 @@ Selectable surrogate families for pipeline search
 =================================================
 ``AML`` optimizes every pipeline it searches with a *single* surrogate regressor
 chosen per experiment. ``SKSurrogate.build_surrogate`` builds it from four
-options — an estimator (``gpr``, ``krr`` or ``svr``), an iteration budget
+options — an estimator (``gpr``, ``krr``, ``svr``, ``gpr_ard``, ``poly3`` or
+``bayesridge``), an iteration budget
 (``itrs``, default 30), a sampling strategy (``sampling``, default
 ``BoxSample``; ``CompactSample`` and ``SphereSample`` also available) and a
 SciPy solver (default ``L-BFGS-B``). The regressor's own hyperparameters are
@@ -217,6 +218,109 @@ tuned by an inner randomized cross-validated search over its kernel grid::
 The same family powers the Experiments page, whose advanced mode exposes the
 estimator as a dropdown plus ``itrs``, ``sampling`` and ``min_random_evals``
 (default 10 random initial points before the surrogate is exploited).
+
+The inner search grid of each family is fixed and lives in
+``SKSurrogate/surrogate_family.py``; the helpers ``gpr_param_distributions``,
+``krr_param_distributions``, ``svr_param_distributions`` and
+``poly3_param_distributions`` are re-exported from
+``SKSurrogate`` so the grid can be inspected without building a search:
+
+* ``gpr`` — ``alpha`` over :math:`10^{-8}` to :math:`10^{1}` (30 values);
+  kernel ``ConstantKernel * Matern(length_scale, nu) + WhiteKernel(noise_level)``
+  swept over 30 length scales (:math:`10^{-3}`–:math:`10^{3}`) ×
+  :math:`\nu \in \{0.5, 1.5, 2.5\}` × 30 noise levels
+  (:math:`10^{-3}`–:math:`10^{1.5}`); ``RandomizedSearchCV(n_iter=30, cv=2)``
+  over a ``GaussianProcessRegressor(normalize_y=True)``, so the zero-mean prior
+  does not have to absorb the scale of a CV loss.
+* ``krr`` — ``alpha`` over :math:`10^{-4}` to :math:`10^{1}` (30 values);
+  kernel ``Sum(Matern(), ExpSineSquared(period, length_scale))`` swept over
+  20 periods (:math:`10^{-2}`–:math:`10^{2}`) × 20 length scales
+  (:math:`10^{0}`–:math:`10^{2}`); ``RandomizedSearchCV(n_iter=50, cv=2)``.
+  The grid holds 400 kernel/``alpha`` combinations, so the budget is capped at
+  50 draws to keep one surrogate fit affordable inside every pipeline
+  evaluation.
+* ``svr`` — ``kernel`` in ``{rbf, sigmoid}``; ``gamma`` over
+  :math:`10^{-5}`–:math:`10^{2}`, ``tol`` and ``epsilon`` over
+  :math:`10^{-6}`–:math:`10^{1}`, 30 values each;
+  ``RandomizedSearchCV(n_iter=30, cv=2)``.
+* ``gpr_ard`` — untuned, ``ARDGaussianProcessRegressor``: one Matern length
+  scale *per input column*, sized at ``fit`` time because a pipeline's
+  hyperparameter count is only known then; ``normalize_y=True`` and a
+  ``ConstantKernel`` output scale, with the kernel hyperparameters optimized
+  (one restart, fixed seed).
+* ``poly3`` — degree-3 polynomial ridge (the legacy ``HilbertRegressor(deg=3)``
+  surface, expressed as ``PolynomialFeatures(3)`` + ``Ridge``); only the penalty
+  is searched, over :math:`10^{-6}`–:math:`10^{2}`
+  (``RandomizedSearchCV(n_iter=15, cv=3)``). The positive penalty is what keeps
+  the cubic expansion well posed when there are fewer samples than monomials —
+  the rank deficiency that made the legacy surface fail in this loop.
+* ``bayesridge`` — untuned ``BayesianRidge``, the cheapest smooth
+  linear-Gaussian surface; useful as a low-variance baseline and the only
+  non-GP family that also exposes a predictive standard deviation.
+
+All six are smooth point predictors on purpose: the search hands the predicted
+objective to a SciPy optimizer that differentiates by finite differences, so
+piecewise-constant surfaces (tree ensembles, boosted trees) would stall the
+local subproblem. Trees are appropriate for candidate-pool ranking
+(``SKSurrogate.design``), not for the surrogate loop.
+
+Choosing a family
+-----------------
+
+Cost first: only ``gpr_ard`` and ``bayesridge`` fit once per iteration;
+``gpr``, ``krr``, ``svr`` and ``poly3`` pay an inner
+``RandomizedSearchCV`` on every fit, so their tuning budget
+(``SURROGATE_TUNING``) is the dominant cost of a search at small $n$ —
+``krr`` is the most expensive (50 draws over a 400-point kernel grid). Raise
+``itrs`` before raising a tuning budget; the outer iteration count buys more
+than a finer inner grid.
+
+.. list-table:: When each family tends to pay off
+   :header-rows: 1
+
+   * - Situation
+     - Start with
+     - Why
+   * - Default, unknown objective
+     - ``gpr``
+     - response-normalized GP with a searched Matern/noise kernel; robust across
+       smooth surfaces
+   * - Pipeline hyperparameters on different scales (``class_weight`` boxes next
+       to ``n_estimators``)
+     - ``gpr_ard``
+     - one length scale per coordinate; no inner CV, so it is also the cheapest
+       GP
+   * - Objective known to be polynomial/low order (regularized linear models,
+       small trees)
+     - ``poly3``
+     - degree-3 surface is near-exact and the ridge penalty keeps the cubic
+       expansion well posed
+   * - Noisy scores, or you want the fastest smooth baseline
+     - ``bayesridge``
+     - linear-Gaussian, closed-form, exposes a predictive standard deviation
+   * - Oscillatory response along one coordinate (periodic depth/width effects)
+     - ``krr``
+     - Matern + ``ExpSineSquared`` can follow periodicity
+   * - Very small $n$ (fewer than ~$2d$ points) with sharp local minima
+     - ``svr``
+     - epsilon-insensitive fit ignores small score differences
+
+Indicative evidence — synthetic closed-form objectives, not pipeline traces:
+``benchmarks/dtrack/d2_compare.py --smoke --surrogates hilbert,gp,rf,gpr_ard,poly3,bayesridge``
+(48 regime cells, 2 reps, $d \in \{1,2,3\}$, $n \in \{20,100\}$, noise
+$\sigma \in \{0, 0.05\}$) ranks ``gpr_ard`` first with 25/48 cell wins and mean
+RMSE $0.109$, against ``poly3`` $0.257$, ``rf`` $0.302$, ``bayesridge`` $0.581$,
+stock un-tuned ``gp`` $0.608$ and ``HilbertRegressor(deg=3)`` $0.830$. On the
+purely polynomial family the polynomial surfaces still win (``hilbert`` $0.023$,
+``poly3`` $0.027$, ``gpr_ard`` $0.049$), which is the expected ordering. Re-run
+``python -m benchmarks.dtrack.d2_compare --families`` for the full matrix; the
+tuned families are excluded from the smoke subset because their inner CV
+dominates the runtime.
+
+The Experiments dropdown mirrors :data:`SURROGATE_ESTIMATORS`, and the API
+validates ``surrogate_estimator`` against the same tuple, so a family added to
+that constant appears in both without further wiring.
+
 ``build_surrogate`` is the single source of truth for the estimator grids, and
 ``AML``'s implicit default when no surrogate is supplied is a single
 Gaussian-process surrogate via ``build_surrogate("gpr", 30, "BoxSample")``.
@@ -306,6 +410,15 @@ Use ``continue_`` to resume from a previous search checkpoint. The legacy
 ``Continue`` spelling remains accepted; if a non-default ``Continue`` value
 conflicts with ``continue_``, construction raises ``ValueError``. No removal
 release is scheduled for the legacy spelling.
+
+The checkpoint records both the surrogate's sample points and the trial records
+(parameters, score, status, timings), so a resumed search reports the best trial
+it already paid for: ``best_score_``, ``best_params_``, ``cv_results_`` and the
+refit estimator all carry over, and new trials continue the numbering instead of
+restarting it. A checkpoint written before trial records were stored carries only
+the sample points; resuming it logs a warning and reports no best score rather
+than presenting ``-inf`` as if every trial had failed — re-run without
+``continue_`` to score those points again.
 
 Search-space and pipeline safeguards include:
 

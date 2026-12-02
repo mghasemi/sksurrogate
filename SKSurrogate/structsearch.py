@@ -50,6 +50,37 @@ logger = get_logger(__name__)
 SCIPY_CONSTRAINED_SOLVERS = frozenset({"COBYLA", "SLSQP", "trust-constr", "COBYQA"})
 
 
+def _version_tuple(version):
+    """Parse a dotted version into comparable integers (``"1.9.1rc1"`` -> (1, 9, 1))."""
+    parts = []
+    for chunk in str(version).split("."):
+        digits = "".join(char for char in chunk if char.isdigit())
+        if not digits:
+            break
+        parts.append(int(digits))
+    return tuple(parts)
+
+
+def _installed_sklearn_version():
+    """The scikit-learn version, or an empty tuple when it cannot be read.
+
+    An unknown version behaves like the modern one (no ``penalty`` pinning):
+    passing a deprecated ``penalty`` is the riskier assumption.
+    """
+    try:
+        import sklearn
+
+        return _version_tuple(sklearn.__version__)
+    except Exception:
+        return ()
+
+
+#: sklearn 1.8 deprecated ``penalty`` in favour of ``l1_ratio``; before that,
+#: ``l1_ratio`` only refines an ``elasticnet`` penalty and a bare ``l1_ratio=1``
+#: is inert. Used by ``SurrogateRandomCV._pin_penalty_solver``.
+_SKLEARN_VERSION = _installed_sklearn_version()
+
+
 def check_scipy_solver_supports_constraints(solver, has_constraints, context="SurrogateSearch"):
     """Refuse a solver that would silently drop inequality constraints.
 
@@ -395,6 +426,14 @@ class SurrogateSearch(object):
         # init data storing protocol
         self.TaskName = kwargs.pop("task_name", None)
         self.checkpoint_dir = kwargs.pop("checkpoint_dir", None)
+        #: Optional ``Callable[[], list[dict]]`` supplying the owning search's trial
+        #: records (``evaluation_history_``). The surrogate needs only ``evaluated``
+        #: points to warm-start, but a resumed search also has to report the scores
+        #: it already paid for, and those live in the caller.
+        self.history_source = kwargs.pop("history_source", None)
+        #: Trial records recovered from the checkpoint by :meth:`__load`, adopted by
+        #: the owning search once it has initialised its own state.
+        self.restored_history = []
         #: ``"degrade"`` (default) records a surrogate failure, falls back to
         #: exploration for that round and keeps going; ``"raise"`` restores the
         #: pre-0.6 behaviour of aborting the search on the first failure.
@@ -508,6 +547,11 @@ class SurrogateSearch(object):
             current=self.current,
             current_val=self.current_val,
             sampling_sources=self.sampling_sources_,
+            # Trial records (params, score, status, timings). Without them a resumed
+            # search knows where the surrogate has been but not what score the best
+            # trial earned, so ``best_score_`` fell back to -inf and nothing was
+            # refit — a resume that silently returns a placeholder.
+            history=self.__history_snapshot(),
         )
         directory = os.path.dirname(os.path.abspath(path))
         os.makedirs(directory, exist_ok=True)
@@ -524,6 +568,22 @@ class SurrogateSearch(object):
             except OSError:
                 pass
             raise
+
+    def __history_snapshot(self):
+        """Trial records of the owning search, or ``None`` for a bare optimizer.
+
+        A ``SurrogateSearch`` driven directly has no trial records of its own, so
+        the checkpoint keeps the previous schema (the key is simply absent). When
+        an owner supplies ``history_source`` its records are copied defensively:
+        the checkpoint is written mid-round, and a record mutated afterwards must
+        not change a file that is supposed to describe the past.
+        """
+        if self.history_source is None:
+            return None
+        try:
+            return [dict(item) for item in self.history_source()]
+        except Exception:  # pragma: no cover - diagnostics must never cost a checkpoint
+            return None
 
     def __load(self):
         """
@@ -573,6 +633,15 @@ class SurrogateSearch(object):
             self.sampling_sources_ = list(restored_sources)
         else:
             self.sampling_sources_ = []
+        # Trial records are only meaningful when this run continues the previous one,
+        # and only if they describe exactly the restored points: a partly compatible
+        # checkpoint (dimension filter above) would otherwise report trials the
+        # surrogate never scored.
+        restored_history = restored_data.get("history")
+        history = []
+        if self.Continue and isinstance(restored_history, list):
+            history = [dict(item) for item in restored_history if isinstance(item, dict)]
+        self.restored_history = history if len(history) == len(self.evaluated) else []
 
     def __round_optim(self, obj, x0, cns):
         """
@@ -1453,6 +1522,55 @@ class SurrogateRandomCV(BaseSearchCV):
                 active.pop(name)
         return active
 
+    def _pin_penalty_solver(self, parameters):
+        """Give an ``l1_ratio`` candidate a solver that can honour it.
+
+        ``LogisticRegression`` defaults to ``solver="lbfgs"``, which raises for an
+        L1 penalty — ``Solver lbfgs supports only 'l2' or None penalties``. A
+        search space that carries ``l1_ratio`` but not ``solver`` therefore samples
+        a cell that cannot be evaluated at all, and every such trial is recorded
+        ``invalid`` before a single fold runs. The solver is pinned next to the
+        penalty instead of the cell being drawn and discarded.
+
+        Sampling ``solver="lbfgs"`` next to ``l1_ratio=1`` is repaired the same
+        way: no lbfgs fit can honour that penalty, so replacing it is the only
+        evaluation, not a preference override. Any other explicit solver (e.g.
+        ``saga``) is left alone. Call this *after* the forbidden check, so a
+        caller's contradictory rule still rejects the combination it names.
+
+        sklearn >= 1.8 derives the penalty from ``l1_ratio``; earlier releases only
+        let ``l1_ratio`` refine an ``elasticnet`` penalty, so there the penalty is
+        pinned too, otherwise ``l1_ratio=1.0`` would silently mean L2.
+        """
+        if not parameters:
+            return parameters
+        try:
+            known = self.estimator.get_params(deep=True)
+        except Exception:  # a non-sklearn estimator: nothing to pin
+            return parameters
+        active = dict(parameters)
+        for name, value in parameters.items():
+            if not name.endswith("l1_ratio"):
+                continue
+            try:
+                ratio = float(value)
+            except (TypeError, ValueError):
+                continue
+            if ratio < 1.0:
+                continue
+            prefix = name[: -len("l1_ratio")]
+            solver_key = prefix + "solver"
+            if solver_key in known and active.get(solver_key) in (None, "lbfgs"):
+                active[solver_key] = "liblinear"
+            penalty_key = prefix + "penalty"
+            if (
+                _SKLEARN_VERSION < (1, 8)
+                and penalty_key in known
+                and penalty_key not in parameters
+            ):
+                active[penalty_key] = "l1"
+        return active
+
     def _zero_feature_reason(self, parameters, X, y):
         """Return a reason when a candidate pipeline removes every feature."""
         import numpy as np
@@ -1773,6 +1891,7 @@ class SurrogateRandomCV(BaseSearchCV):
                 self.evaluation_history_.append(record)
                 _notify_trial(record)
                 return float("inf")
+            cand_params = self._pin_penalty_solver(cand_params)
             zero_feature_reason = self._zero_feature_reason(cand_params, X, y)
             if zero_feature_reason is not None:
                 record = {
@@ -1972,7 +2091,26 @@ class SurrogateRandomCV(BaseSearchCV):
             memory_limit=self.memory_limit,
             prune_threshold=self.prune_threshold,
             min_partial_folds=self.min_partial_folds,
+            # The optimizer checkpoints itself; handing it this search's trial
+            # records is what lets a resume report the scores it already paid for.
+            history_source=lambda: self.evaluation_history_,
         )
+        # A resumed search must restore the trial records *after* this object has
+        # initialised its own state, because the optimizer is constructed by
+        # ``super().__init__`` before ``evaluation_history_`` exists.
+        restored_history = list(getattr(self.OPTIM, "restored_history", []) or [])
+        if restored_history:
+            self.evaluation_history_ = restored_history
+        elif self.Continue and self.OPTIM.evaluated:
+            # An older checkpoint carries no records, so their scores are genuinely
+            # unknown. Say so instead of reporting -inf as if the trials had failed.
+            emit(
+                logging.WARNING,
+                "Resumed from a checkpoint that carries no trial history (%d restored "
+                "point(s)); their scores are unknown, so this search reports no best "
+                "score and refits nothing. Re-run without continue_ to score them."
+                % len(self.OPTIM.evaluated),
+            )
         self.surrogate_info_ = self.OPTIM.surrogate_info_
         # A surface that cannot fire inside the budget is a documented, reported state
         # (it is a legitimate random-search ablation), not something to infer silently.
@@ -2052,6 +2190,10 @@ class SurrogateRandomCV(BaseSearchCV):
                     if name in self.params_list
                 }
                 scr = best_trial["score"]
+            # A derived parameter (the solver pinned next to ``l1_ratio``) is not
+            # in ``params_list``, so re-derive it here: dropping it would refit the
+            # winning candidate with the default solver and raise.
+            best_params_ = self._pin_penalty_solver(best_params_)
             self.best_params_ = dict(best_params_)
             # best_estimator_score is the minimized loss; best_score_ follows the
             # scikit-learn convention (higher is better).

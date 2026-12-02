@@ -143,6 +143,7 @@ export type JobStatus =
   | "paused"
   | "cancelled"
   | "interrupted"
+  | "timed_out"
   | "completed"
   | "failed";
 
@@ -175,6 +176,12 @@ export interface JobRecord {
   paused_at?: string | null;
   cancelled_at?: string | null;
   interrupted_at?: string | null;
+  /** Present when the job was stopped by its wall-clock budget. */
+  timeout?: { limit_s?: number | null; hit_at?: string; elapsed_s?: number } | null;
+  /** Set on process-isolated jobs: how long they may run before being killed. */
+  deadline_s?: number | null;
+  isolation?: "thread" | "process" | string;
+  elapsed_seconds?: number | null;
 }
 
 export interface MetricProvenance {
@@ -2485,15 +2492,23 @@ export interface BundleCurvesResponse {
   };
   /** Per-curve failures (e.g. gain/lift on a multi-class target) — not fatal. */
   errors: Array<{ curve: string; detail: string }>;
-  /** How the scores behind the curves were obtained. */
+  /** How the scores behind the curves were obtained, and on which rows. */
   evaluation_protocol?: {
     pool_partition?: string;
     pool_fingerprint?: string | null;
-    test_fraction?: number;
+    /** Registered holdout the curves were scored on (`validation`/`test`), if any. */
+    holdout_partition?: string | null;
+    test_fraction?: number | null;
     random_state?: number;
     /** `predict_proba`, `decision_function` (min-max normalized) or `vote_fraction`. */
     score_source?: string | null;
+    /** True when no holdout partition exists and a clone was refit on 75% of the pool. */
     model_refit?: boolean;
+    refit_seconds?: number | null;
+    /** The bundle scored on its own training rows — the leaked number, for the gap. */
+    in_sample_auc?: number | null;
+    /** The AUC of the plotted curve: held-out rows only. */
+    holdout_auc?: number | null;
     note?: string;
   };
 }
@@ -2552,7 +2567,8 @@ export interface RunExperimentRequest {
   random_state?: number | null;
   owner?: string | null;
   run_id?: string | null;
-  /** Single surrogate estimator applied to every candidate pipeline: gpr|krr|svr. */
+  /** Single surrogate estimator applied to every candidate pipeline:
+   *  gpr|krr|svr|gpr_ard|poly3|bayesridge. */
   surrogate_estimator?: string;
   /** Surrogate-search iterations (default 30). */
   surrogate_itrs?: number;
@@ -2565,6 +2581,10 @@ export interface RunExperimentRequest {
   backend?: "local" | "dask";
   /** Optional human name for the job and the produced bundle. */
   label?: string | null;
+  /** Wall-clock budget for the run in seconds: the search stops itself at this
+   *  limit and keeps its best result, and the job is terminated at twice the
+   *  limit. Empty/omitted means the server default. */
+  time_limit_s?: number | null;
 }
 
 export interface ExperimentTopPipeline {
@@ -2672,7 +2692,7 @@ export const optimizePipeline = (task: string, body: OptimizePipelineRequest) =>
 export const DEFAULT_EXPERIMENT_CONFIG: SearchSpace = {
   "sklearn.linear_model.LogisticRegression": {
     C: { type: "real", low: 1e-6, high: 10 },
-    penalty: { type: "categorical", items: ["l2"] },
+    l1_ratio: { type: "categorical", items: [0.0] },
   },
   "sklearn.tree.DecisionTreeClassifier": {
     criterion: { type: "categorical", items: ["gini", "entropy"] },

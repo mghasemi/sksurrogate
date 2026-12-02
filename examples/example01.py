@@ -24,7 +24,9 @@ config = {
     # Classifiers
     "sklearn.naive_bayes.GaussianNB": {"var_smoothing": Real(1.0e-9, 2.0e-1)},
     "sklearn.linear_model.LogisticRegression": {
-        "penalty": Categorical(["l2"]),
+        # sklearn 1.8 replaced the penalty axis with l1_ratio ('penalty' is
+        # removed in 1.10); AML pins a solver that can run the L1 end.
+        "l1_ratio": Categorical([0.0]),
         "C": Real(1.0e-6, 10.0),
         "class_weight": HDReal((1.0e-5, 1.0e-5), (20.0, 20.0))
     },

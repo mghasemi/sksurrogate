@@ -404,6 +404,11 @@ def test_active_lists_live_jobs_only(client):
             "created_at",
             "updated_at",
             "heartbeat_at",
+            # Runtime-budget fields: the polling indicator shows a job's elapsed
+            # time and its deadline, and explains a timed_out record.
+            "elapsed_seconds",
+            "deadline_s",
+            "timeout",
             "log_counts",
         }
     finally:

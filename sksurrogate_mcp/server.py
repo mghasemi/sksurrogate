@@ -590,7 +590,8 @@ def run_experiment(
         train_partition: Partition to train on (default: the registered one).
         scoring: Metric name, e.g. "accuracy" or "neg_root_mean_squared_error".
         random_state: Seed for reproducibility.
-        surrogate_estimator: "gpr", "krr" or "svr".
+        surrogate_estimator: One of "gpr", "krr", "svr", "gpr_ard", "poly3" or
+            "bayesridge" (default "gpr").
         surrogate_itrs: Surrogate-search iterations (budget knob; default 30).
         surrogate_sampling: "BoxSample", "CompactSample" or "SphereSample".
         surrogate_min_random_evals: Random initial evaluations before exploitation.

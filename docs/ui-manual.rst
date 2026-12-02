@@ -66,7 +66,18 @@ The production image serves the built UI and the API from one port, runs as a
 non-root user, reports health at ``/api/health``, and keeps data in the named
 volume ``sksurrogate-data`` (``/data``). Set ``SKSURROGATE_API_KEY`` for any
 non-local deployment. Optional Python packages can be added at build time with
-``--build-arg EXTRAS="pkg1 pkg2"``.
+``--build-arg EXTRAS="pkg1 pkg2"`` (for example ``EXTRAS="httpx mcp"`` to make
+the ``sksurrogate-mcp`` console script usable inside the image).
+
+.. note::
+
+   The API serves the **built** single-page app from ``webui/dist`` (override
+   with ``SKSURROGATE_WEBUI_DIST``), not the TypeScript sources. If you run the
+   API process directly and change anything under ``webui/src``, rebuild the
+   bundle first — ``cd webui && npm run build`` — then hard-refresh the browser;
+   otherwise the page keeps rendering the previous build. The ``dev`` compose
+   profile runs Vite instead, which compiles the sources on the fly and needs
+   no build step.
 
 For a local walkthrough, download the
 :download:`training CSV <ui-manual-example.csv>` and the separate
@@ -574,19 +585,42 @@ Then configure the run:
    exhaustively enumerating the whole space; **Exhaustive search** evaluates
    every admissible pipeline. EOA honours **Max generation** and **Num
    parents**; exhaustive ignores them.
-4. Configure the **Surrogate**. One estimator is chosen per experiment from
-   the dropdown (GPR, KRR or SVR — the list is meant to grow), alongside
-   ``itrs`` (default 30), ``sampling`` (default ``BoxSample``;
+4. Configure the **Surrogate**. One estimator is chosen per experiment from the
+   dropdown, which mirrors ``SKSurrogate.SURROGATE_ESTIMATORS``:
+
+   * **GPR** (``gpr``) — Gaussian process with a response-normalized prior and a
+     kernel searched over Matern smoothness, length scale and noise (default);
+   * **KRR** (``krr``) — kernel ridge over a Matern + periodic
+     (``ExpSineSquared``) kernel;
+   * **SVR** (``svr``) — support-vector regression over RBF/sigmoid kernels;
+   * **GPR (ARD)** (``gpr_ard``) — Gaussian process with one Matern length scale
+     per hyperparameter, built at fit time; the safest choice when the pipeline
+     mixes hyperparameters on different scales;
+   * **Poly-3 ridge** (``poly3``) — degree-3 polynomial ridge: the cheapest
+     smooth surface, and the closest to the legacy ``HilbertRegressor(deg=3)``;
+   * **Bayesian ridge** (``bayesridge``) — linear-Gaussian baseline.
+
+   Alongside it, ``itrs`` (default 30), ``sampling`` (default ``BoxSample``;
    ``CompactSample`` and ``SphereSample`` are also available), and
    ``min_random_evals`` (default 10 — the number of random initial
    hyperparameter samples before the surrogate is exploited). The chosen
    surrogate tunes the hyperparameters of *every* pipeline the search
-   evaluates.
+   evaluates. Exact grids, inner-search budgets and selection advice are in
+   :doc:`surrogate`.
 5. **Execution backend** chooses **Local** (thread pool in the API process) or
    **Dask**. The API image ships ``dask[distributed]``; a Dask job runs on a
    local cluster sized by the compute budget and tears it down afterwards. The
    option stays disabled when a source install lacks the package.
 6. Click **Start experiment**, then follow progress on the page or in **Jobs**.
+
+The **wall-clock ceiling** next to the run settings bounds the whole run, in seconds.
+Leave it blank to use the server's default deadline. A finite value is passed as
+``time_limit_s``: the search stops itself between evaluations at that limit and keeps its
+best result and checkpoint, while the job process is terminated at **twice** the limit so
+a single fit that cannot be interrupted — an RBF ``SVC`` on a large fold, a solver that
+never converges — still has a horizon. A run stopped this way is ``timed_out``, not
+``failed``, and can be resumed with a larger ceiling; the doubling and the two budgets are
+described under *Runtime budgets* in :doc:`controlplane`.
 
 While a run is in flight the page is no longer silent:
 
@@ -808,6 +842,17 @@ fractions and the card says those scores are coarse and not calibrated
 probabilities (soft voting or stacking gives probability curves instead). A
 model with no per-row score at all is listed as skipped with the reason rather
 than failing the request.
+
+Diagnostic curves are scored on rows the bundle was not fitted on. When a
+``validation`` or ``test`` partition is registered and contains both classes, the
+curves are computed on it unchanged; otherwise the page refits a clone of the
+bundle on the first three quarters of the training partition and scores it on the
+rest, and says so under the card title together with the fit time. The card also
+reports the AUC the bundle itself reaches on its own training rows, because
+scoring a bundle on a slice of the partition it was fitted on reports a
+worthless 1.0 -- the gap between the two numbers is the leakage, not a score.
+A single-class holdout cannot carry an ROC curve, so it is named in the protocol
+as unusable instead of silently producing a flat line.
 
 .. figure:: images/ui-evaluation.png
    :alt: Evaluation page for comparing bundles and running nested cross-validation
@@ -1332,6 +1377,12 @@ so they remain available after a restart. Loggers are the ``SKSurrogate``
 package loggers plus ``sksurrogate.api`` for job lifecycle and trial events; the
 contract is documented in :doc:`controlplane` and the level mapping in
 :doc:`telemetry`.
+
+A trial line carries its verdict, so a search that rejects candidates does not
+read as a silent loss of trials: a line for an ``invalid`` or ``failed`` trial ends
+with the reason recorded on the trial (``: Solver lbfgs supports only 'l2' or None
+penalties, got l1 penalty.``), truncated to keep one line readable. The same reason
+is on the trial record itself, which the entry detail shows in full.
 
 .. figure:: images/ui-jobs.png
    :alt: Jobs page with kind and status filters

@@ -1123,6 +1123,43 @@ def _transformation_entry(step):
     return {"class": "%s.%s" % (step.__class__.__module__, step.__class__.__qualname__)}
 
 
+#: Components whose ``penalty`` axis sklearn 1.8 replaced with ``l1_ratio``.
+#: Only the two values that map exactly are translated (``l2`` -> 0, ``l1`` -> 1);
+#: ``elasticnet``/``none`` have no single ratio and are left to the caller.
+LEGACY_PENALTY_TO_L1_RATIO = {
+    "sklearn.linear_model.LogisticRegression": {"l2": 0.0, "l1": 1.0},
+}
+
+
+def translate_legacy_penalty(config):
+    """Map a saved ``penalty`` space onto ``l1_ratio`` where the mapping is exact.
+
+    Spaces saved before sklearn 1.8 name ``penalty`` ("l2"/"l1"). That release
+    derives the penalty from ``l1_ratio`` and deprecates ``penalty`` (removed in
+    1.10), and the default solver cannot run ``l1`` at all — so a saved space kept
+    sampling a cell that was recorded ``invalid`` before a fold ran. Translating
+    keeps old experiments evaluable instead of silently wasting half their draws.
+    """
+    if not isinstance(config, dict):
+        return config
+    translated = {}
+    for name, params in config.items():
+        mapping = LEGACY_PENALTY_TO_L1_RATIO.get(name)
+        spec = (params or {}).get("penalty") if isinstance(params, dict) else None
+        items = spec.get("items") if isinstance(spec, dict) else None
+        if mapping is None or not items or not set(items) <= set(mapping):
+            translated[name] = params
+            continue
+        translated[name] = {
+            key: value for key, value in params.items() if key != "penalty"
+        }
+        translated[name]["l1_ratio"] = {
+            "type": "categorical",
+            "items": [mapping[value] for value in items],
+        }
+    return translated
+
+
 def build_search_param(spec):
     """Convert a JSON param spec (``{"type": "real"|"integer"|"categorical", ...}``) into a structsearch range.
 
@@ -1361,12 +1398,19 @@ def fit_experiment_bundle(
     resume=False,
     n_jobs=None,
     label=None,
+    time_limit=None,
 ):
     """Run an AML/EOA pipeline search and wrap the best fitted pipeline into a ``ModelBundle``.
 
     The cross-validation splitter persisted for the task (see
     ``PUT /api/datasets/{task}/cv``) is used for the search when present;
     otherwise scikit-learn's default fold convention applies.
+
+    ``time_limit`` is a wall-clock budget in seconds for the search itself. Both
+    search strategies honour it — the surrogate search between candidate
+    evaluations, EOA between generations — so a slow candidate cannot hold the
+    run open past the deadline by more than one evaluation. ``None`` means
+    unlimited, which is the historical behaviour.
     """
     target, metadata = get_registered_target(task_name)
     # Refuse a scorer whose family contradicts the search's estimators before the
@@ -1409,6 +1453,7 @@ def fit_experiment_bundle(
         raise bad_request("strategy must be 'eoa' or 'exhaustive'")
     requested_config = config
     config, stacking = extract_stacking(config or {})
+    config = translate_legacy_penalty(config)
     parsed_config = {
         estimator: {name: build_search_param(spec) for name, spec in params.items()}
         for estimator, params in config.items()
@@ -1456,6 +1501,7 @@ def fit_experiment_bundle(
         conditional=conditional,
         callbacks=[logs.trial_callback],
         n_jobs=n_jobs,
+        time_limit=time_limit,
         # Cooperative pause/cancel: checked between candidate evaluations.
         stop_check=control.stop_requested,
         **stacking,
@@ -1654,6 +1700,7 @@ def fit_pipeline_bundle(
     n_jobs=None,
     resume=False,
     label=None,
+    time_limit=None,
 ):
     """Optimize one explicit pipeline structure and wrap the result into a ``ModelBundle``.
 
@@ -1662,6 +1709,8 @@ def fit_pipeline_bundle(
     the task's search-space config, tuned with a bounded surrogate search when
     parameters are given, and wrapped into a bundle. Estimators without any
     parameter spec fall back to plain cross-validated fitting.
+
+    ``time_limit`` (seconds) bounds that surrogate search; ``None`` is unlimited.
     """
     if not seq or any(not isinstance(name, str) for name in seq):
         raise bad_request("seq must be a non-empty list of estimator class names")
@@ -1716,6 +1765,7 @@ def fit_pipeline_bundle(
         random_state=random_state,
         cv=cv if cv is not None else 3,
         callbacks=[logs.trial_callback],
+        time_limit=time_limit,
         stop_check=control.stop_requested,
         **stacking,
     )

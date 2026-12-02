@@ -18,6 +18,9 @@ Endpoints:
 from datetime import datetime, timezone
 from typing import Any, Literal
 
+import threading
+import time
+
 import numpy as np
 from fastapi import APIRouter, HTTPException, Query, Depends
 from pydantic import BaseModel, Field
@@ -740,15 +743,119 @@ def _binary_probabilities(model, X_test, classes=None):
     return np.asarray(matrix[:, 0], dtype=float), np.asarray(matrix[:, 1], dtype=float)
 
 
+#: Refitting a clone costs one full fit and is the only honest option when no
+#: held-out partition is registered. It is remembered per (task, bundle, pool
+#: fingerprint) because the UI refetches on every calibration-bin change.
+_REFIT_CACHE = {}
+_REFIT_LOCK = threading.Lock()
+
+
+def _bundle_feature_matrix(frame, bundle, task_name, target, model_version, partition):
+    """The columns the bundle was fitted on, or a 422 naming the missing ones."""
+    expected = [column for column in (bundle.schema or {}) if column in frame.columns]
+    missing = [column for column in (bundle.schema or {}) if column not in frame.columns]
+    if missing:
+        raise unprocessable(
+            "Bundle %r expects feature columns absent from partition %r: %s"
+            % (model_version, partition, ", ".join(missing))
+        )
+    if expected:
+        return frame[expected]
+    return drop_ignored(frame, read_ignored_columns(task_name)).drop(columns=[target])
+
+
+def _curves_evaluation(
+    bundle, task_name, model_version, tracker, pool_partition, splits, target, features, y
+):
+    """The rows the curves are scored on, and the model that scores them.
+
+    A registered ``validation``/``test`` partition is a genuine holdout, so the
+    bundle is scored there as-is. When only the training partition exists the 25%
+    slice is *not* a holdout for a bundle fitted on that whole partition: scoring
+    the bundle there reported an AUC of 1.000000 on Churn while a fit on the 75%
+    scored 0.864737 on the same rows. So a clone is refit on the 75% slice and
+    scored on the 25%; ``in_sample_auc`` keeps the bundle's own number on those
+    rows so the gap is visible rather than presented as performance.
+    """
+    from sklearn.base import clone
+    from sklearn.metrics import roc_auc_score
+    from sklearn.model_selection import train_test_split
+
+    protocol = {
+        "pool_partition": pool_partition,
+        "holdout_partition": None,
+        "unusable_partitions": [],
+        "test_fraction": None,
+        "random_state": 0,
+        "model_refit": False,
+        "refit_seconds": None,
+        "in_sample_auc": None,
+        "holdout_auc": None,
+    }
+    # A holdout with one class cannot carry an ROC curve, so it is not a holdout
+    # for this purpose; reject it by name instead of drawing a meaningless line.
+    holdout = None
+    holdout_frame = None
+    for name in ("validation", "test"):
+        if name not in splits:
+            continue
+        candidate = tracker.get_dataframe(name)
+        if target in candidate.columns and candidate[target].nunique() >= 2:
+            holdout, holdout_frame = name, candidate
+            break
+        protocol["unusable_partitions"].append(name)
+    if holdout is not None and holdout_frame is not None:
+        model = bundle.model
+        X_eval = _bundle_feature_matrix(
+            holdout_frame, bundle, task_name, target, model_version, holdout
+        )
+        y_eval = np.asarray(holdout_frame[target])
+        protocol["holdout_partition"] = holdout
+        # The bundle has not seen the holdout rows, so the optimistic reference has
+        # to come from the slice of the training partition it was fitted on.
+        reference_x, reference_y = train_test_split(features, y, train_size=0.75, random_state=0)[1::2]
+    else:
+        X_train, X_eval, y_train, y_eval = train_test_split(
+            features, y, train_size=0.75, random_state=0
+        )
+        key = (task_name, model_version, (splits.get(pool_partition) or {}).get("fingerprint"))
+        with _REFIT_LOCK:
+            cached = _REFIT_CACHE.get(key)
+        if cached is None:
+            started = time.perf_counter()
+            fitted = clone(bundle.model).fit(X_train, y_train)
+            cached = (fitted, time.perf_counter() - started)
+            with _REFIT_LOCK:
+                _REFIT_CACHE[key] = cached
+        model, protocol["refit_seconds"] = cached
+        protocol.update(model_refit=True, test_fraction=0.25)
+        # Those rows are training rows for the bundle, so its own score on them is
+        # exactly the in-sample number this endpoint used to report as the curve.
+        reference_x, reference_y = X_eval, y_eval
+    try:
+        scores, _source = _positive_scores(bundle.model, reference_x)
+        protocol["in_sample_auc"] = finite_or_none(roc_auc_score(reference_y, scores))
+    except Exception:
+        protocol["in_sample_auc"] = None
+    return model, X_eval, np.asarray(y_eval), protocol
+
+
 @router.get("/{task_name}/{model_version}/curves")
 def bundle_curves(task_name: str, model_version: str, bins: int = Query(default=10, ge=2, le=50)):
     """Diagnostic curves for one classification bundle, computed without matplotlib.
 
-    The bundle's estimator is evaluated on a deterministic 75/25 split of the
-    preferred registered partition, sliced to the bundle's own feature schema.
-    ROC and calibration work for any classifier; cumulative gain and lift are
-    binary-only — when the test partition has more than two classes they are
-    reported in ``errors`` rather than failing the request.
+    The curves are scored on data the bundle did not see. A registered
+    ``validation`` or ``test`` partition is used as-is when one exists; otherwise a
+    clone is refit on 75% of the pool partition and scored on the remaining 25%,
+    because a bundle was fitted on that whole partition and scoring it on a slice
+    of its own training rows reports an AUC of 1.0 (see ``_curves_evaluation``).
+    Both numbers travel in ``evaluation_protocol`` — ``holdout_auc`` is plotted,
+    ``in_sample_auc`` is the leaked one, kept so the gap is visible.
+
+    Rows are sliced to the bundle's own feature schema. ROC and calibration work
+    for any classifier; cumulative gain and lift are binary-only — when the
+    evaluation rows have more than two classes they are reported in ``errors``
+    rather than failing the request.
     """
     bundle = _load_bundle(task_name, model_version)
     family = problem_family(bundle.model)
@@ -781,25 +888,21 @@ def bundle_curves(task_name: str, model_version: str, bins: int = Query(default=
         target = tracker.target if isinstance(tracker.target, str) else None
         if not target or target not in frame.columns:
             target = str(frame.columns[-1])
-        expected = [column for column in (bundle.schema or {}) if column in frame.columns]
-        missing = [column for column in (bundle.schema or {}) if column not in frame.columns]
-        if missing:
-            raise unprocessable(
-                "Bundle %r expects feature columns absent from partition %r: %s"
-                % (model_version, pool_partition, ", ".join(missing))
-            )
-        if expected:
-            features = frame[expected]
-        else:
-            features = drop_ignored(frame, read_ignored_columns(task_name)).drop(columns=[target])
-        from sklearn.model_selection import train_test_split
-
-        y = np.asarray(frame[target])
-        X_train, X_test, _, y_test = train_test_split(
-            features, y, train_size=0.75, random_state=0
+        features = _bundle_feature_matrix(
+            frame, bundle, task_name, target, model_version, pool_partition
         )
-        model = bundle.model
-        y_true = np.asarray(y_test)
+        y = np.asarray(frame[target])
+        model, X_test, y_true, protocol = _curves_evaluation(
+            bundle,
+            task_name,
+            model_version,
+            tracker,
+            pool_partition,
+            splits,
+            target,
+            features,
+            y,
+        )
         classes = list(np.unique(y_true))
 
         curves = {}
@@ -912,25 +1015,38 @@ def bundle_curves(task_name: str, model_version: str, bins: int = Query(default=
                             {"curve": "lift", "detail": "%s: %s" % (type(exc).__name__, exc)}
                         )
 
+    protocol["holdout_auc"] = (curves.get("roc") or {}).get("auc")
+    protocol["score_source"] = score_source
+    if protocol["model_refit"]:
+        reason = (
+            "No usable holdout partition (%s has a single class), so "
+            % ", ".join(protocol["unusable_partitions"])
+            if protocol["unusable_partitions"]
+            else "No validation or test partition is registered, so "
+        )
+        protocol["note"] = (
+            reason
+            + "a clone of the bundle was refit on the first three quarters of %r and the "
+            "curves are scored on the remaining quarter (fit %.1f s). 'in_sample_auc' is "
+            "what the bundle itself scores on those same rows; it is not held-out "
+            "performance. Decision-function scores may be min-max normalized rather "
+            "than calibrated probabilities."
+            % (pool_partition, protocol["refit_seconds"] or 0.0)
+        )
+    else:
+        protocol["note"] = (
+            "Curves are scored on the registered %r partition, which the bundle was not "
+            "fitted on. 'in_sample_auc' is the bundle's score on a slice of the training "
+            "partition, kept only to show the gap. Decision-function scores may be "
+            "min-max normalized rather than calibrated probabilities."
+            % protocol["holdout_partition"]
+        )
     return {
         "task_name": task_name,
         "model_version": model_version,
         "evaluation_protocol": {
-            "pool_partition": pool_partition,
+            **protocol,
             "pool_fingerprint": (splits.get(pool_partition) or {}).get("fingerprint"),
-            "test_fraction": 0.25,
-            "random_state": 0,
-            # ``predict_proba``, ``decision_function`` (min-max normalized), or
-            # ``vote_fraction`` for a hard-voting ensemble — a coarse score that is not a
-            # calibrated probability and has no threshold between the member votes.
-            "score_source": score_source,
-            "model_refit": False,
-            "note": (
-                "The fitted bundle is evaluated on a deterministic slice of the selected partition. "
-                "The slice may overlap the data used to train the bundle and is not guaranteed "
-                "to be an independent holdout. Decision-function scores may be min-max normalized "
-                "rather than calibrated probabilities."
-            ),
         },
         "bins": bins,
         "n_test_samples": int(len(y_true)),

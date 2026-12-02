@@ -328,17 +328,54 @@ function CurvesCard({ task, bundles, labelOf }: { task: string; bundles: BundleS
     return l ? pairedPoints(l.percentages, l.lifts_class0, l.lifts_class1) : [];
   }, [data]);
 
-  const diagonal = [{ x: 0, y: 0 }, { x: 1, y: 1 }];
-  /** A random classifier's lift is flat at 1. */
-  const liftBaseline = [{ x: 0, y: 1 }, { x: 1, y: 1 }];
+  /**
+   * Recharts 3 draws a series from the chart's ``data`` plus the series' ``dataKey``;
+   * a per-``<Line>`` ``data`` prop without a chart-level array renders a path with an
+   * empty ``d`` — axes only, which is exactly the blank canvas users saw here. The
+   * chance diagonal is therefore a reference segment, not a second data series.
+   */
+  const chance = [{ x: 0, y: 0 }, { x: 1, y: 1 }] as const;
+
+  /**
+   * Where the curves were scored. A registered holdout is used as-is; otherwise a
+   * clone is refit on the first 75% of the pool partition and scored on the rest,
+   * so the plotted AUC is never the bundle's in-sample score.
+   */
+  const protocol = data?.evaluation_protocol;
+  const holdoutAuc = protocol?.holdout_auc ?? data?.roc?.auc ?? null;
+  const inSampleAuc = protocol?.in_sample_auc ?? null;
+  const aucGap = holdoutAuc != null && inSampleAuc != null ? inSampleAuc - holdoutAuc : null;
+  const scoredOn = protocol?.model_refit
+    ? `a refit on 75% of “${protocol.pool_partition}”, scored on the held-out 25%${
+        protocol.refit_seconds != null ? ` (fit ${protocol.refit_seconds.toFixed(1)} s)` : ""
+      }`
+    : protocol?.holdout_partition
+      ? `the registered “${protocol.holdout_partition}” partition`
+      : null;
 
   return (
-    <Card title="Diagnostic curves" sub="Computed server-side on the bundle's cached 75/25 split — classification bundles only.">
+    <Card
+      title="Diagnostic curves"
+      sub="Scored on rows the bundle was not fitted on — classification bundles only."
+    >
       <div className="row">
         <BundlePicker bundles={bundles} value={modelVersion} onChange={setModelVersion} labelOf={labelOf} />
         <NumberField label="Calibration bins" value={bins} onChange={setBins} min={2} max={50} />
       </div>
 
+      {scoredOn && (
+        <p className="muted" style={{ margin: "4px 0 8px" }}>
+          {data?.n_test_samples != null ? `${data.n_test_samples} evaluation rows: ` : ""}
+          {scoredOn}.
+          {aucGap != null && aucGap > 0.005 && (
+            <>
+              {" "}
+              The bundle scores {fmtNum(inSampleAuc)} AUC on its own training rows — that in-sample
+              figure is not held-out performance.
+            </>
+          )}
+        </p>
+      )}
       {data?.evaluation_protocol?.score_source === "vote_fraction" && (
         <p className="muted">
           This bundle is a hard-voting ensemble, so every curve is drawn from the members&apos; vote
@@ -371,16 +408,24 @@ function CurvesCard({ task, bundles, labelOf }: { task: string; bundles: BundleS
         <>
           {tab === "roc" && data.roc && (
             <>
-              <h4 className="hm-title">ROC curve — AUC = {fmtNum(data.roc.auc)}</h4>
+              <h4 className="hm-title">
+                ROC curve — AUC = {fmtNum(holdoutAuc)}
+                {aucGap != null && aucGap > 0.005 && (
+                  <span className="muted">
+                    {" "}
+                    (held-out; in-sample {fmtNum(inSampleAuc)}, gap {aucGap.toFixed(3)})
+                  </span>
+                )}
+              </h4>
               <div style={{ height: 300 }}>
                 <ResponsiveContainer width="100%" height="100%">
-                  <LineChart margin={{ top: 8, right: 16, bottom: 4, left: 0 }}>
+                  <LineChart data={rocRows} margin={{ top: 8, right: 16, bottom: 4, left: 0 }}>
                     <CartesianGrid stroke="#232c40" strokeDasharray="3 3" />
                     <XAxis type="number" dataKey="x" domain={[0, 1]} tick={{ fill: "#8b95ab", fontSize: 12 }} label={{ value: "False positive rate", position: "insideBottom", offset: -2, fill: "#8b95ab", fontSize: 12 }} />
-                    <YAxis type="number" dataKey="y" domain={[0, 1]} tick={{ fill: "#8b95ab", fontSize: 12 }} label={{ value: "True positive rate", angle: -90, position: "insideLeft", fill: "#8b95ab", fontSize: 12 }} />
+                    <YAxis type="number" domain={[0, 1]} tick={{ fill: "#8b95ab", fontSize: 12 }} label={{ value: "True positive rate", angle: -90, position: "insideLeft", fill: "#8b95ab", fontSize: 12 }} />
                     <Tooltip contentStyle={{ background: "#131926", border: "1px solid #232c40" }} />
-                    <Line data={diagonal} stroke="#8b95ab" strokeDasharray="4 4" dot={false} isAnimationActive={false} name="chance" />
-                    <Line data={rocRows} stroke="#4f8cff" strokeWidth={2} dot={false} isAnimationActive={false} name="model" />
+                    <ReferenceLine segment={chance} stroke="#8b95ab" strokeDasharray="4 4" />
+                    <Line dataKey="y" stroke="#4f8cff" strokeWidth={2} dot={false} isAnimationActive={false} name="model" />
                   </LineChart>
                 </ResponsiveContainer>
               </div>
@@ -392,13 +437,13 @@ function CurvesCard({ task, bundles, labelOf }: { task: string; bundles: BundleS
               <h4 className="hm-title">Reliability curve</h4>
               <div style={{ height: 300 }}>
                 <ResponsiveContainer width="100%" height="100%">
-                  <LineChart margin={{ top: 8, right: 16, bottom: 4, left: 0 }}>
+                  <LineChart data={calibRows} margin={{ top: 8, right: 16, bottom: 4, left: 0 }}>
                     <CartesianGrid stroke="#232c40" strokeDasharray="3 3" />
                     <XAxis type="number" dataKey="x" domain={[0, 1]} tick={{ fill: "#8b95ab", fontSize: 12 }} label={{ value: "Mean predicted value", position: "insideBottom", offset: -2, fill: "#8b95ab", fontSize: 12 }} />
-                    <YAxis type="number" dataKey="y" domain={[0, 1]} tick={{ fill: "#8b95ab", fontSize: 12 }} label={{ value: "Fraction of positives", angle: -90, position: "insideLeft", fill: "#8b95ab", fontSize: 12 }} />
+                    <YAxis type="number" domain={[0, 1]} tick={{ fill: "#8b95ab", fontSize: 12 }} label={{ value: "Fraction of positives", angle: -90, position: "insideLeft", fill: "#8b95ab", fontSize: 12 }} />
                     <Tooltip contentStyle={{ background: "#131926", border: "1px solid #232c40" }} />
-                    <Line data={diagonal} stroke="#8b95ab" strokeDasharray="4 4" dot={false} isAnimationActive={false} name="perfectly calibrated" />
-                    <Line data={calibRows} stroke="#7c5cff" strokeWidth={2} dot={{ r: 3 }} isAnimationActive={false} name="model" />
+                    <ReferenceLine segment={chance} stroke="#8b95ab" strokeDasharray="4 4" />
+                    <Line dataKey="y" stroke="#7c5cff" strokeWidth={2} dot={{ r: 3 }} isAnimationActive={false} name="model" />
                   </LineChart>
                 </ResponsiveContainer>
               </div>
@@ -422,15 +467,15 @@ function CurvesCard({ task, bundles, labelOf }: { task: string; bundles: BundleS
               <h4 className="hm-title">Cumulative gain — class {data.cumulative_gain.class0} vs class {data.cumulative_gain.class1}</h4>
               <div style={{ height: 300 }}>
                 <ResponsiveContainer width="100%" height="100%">
-                  <LineChart margin={{ top: 8, right: 16, bottom: 4, left: 0 }}>
+                  <LineChart data={gainRows} margin={{ top: 8, right: 16, bottom: 4, left: 0 }}>
                     <CartesianGrid stroke="#232c40" strokeDasharray="3 3" />
                     <XAxis type="number" dataKey="x" domain={[0, 1]} tick={{ fill: "#8b95ab", fontSize: 12 }} label={{ value: "Percentage of sample", position: "insideBottom", offset: -2, fill: "#8b95ab", fontSize: 12 }} />
-                    <YAxis type="number" dataKey="y" domain={[0, 1]} tick={{ fill: "#8b95ab", fontSize: 12 }} label={{ value: "Gain", angle: -90, position: "insideLeft", fill: "#8b95ab", fontSize: 12 }} />
+                    <YAxis type="number" domain={[0, 1]} tick={{ fill: "#8b95ab", fontSize: 12 }} label={{ value: "Gain", angle: -90, position: "insideLeft", fill: "#8b95ab", fontSize: 12 }} />
                     <Tooltip contentStyle={{ background: "#131926", border: "1px solid #232c40" }} />
                     <Legend wrapperStyle={{ fontSize: 12 }} />
-                    <Line data={diagonal} stroke="#8b95ab" strokeDasharray="4 4" dot={false} isAnimationActive={false} name="baseline" />
-                    <Line data={gainRows} dataKey="y" stroke="#34d399" strokeWidth={2} dot={false} isAnimationActive={false} name={`class ${data.cumulative_gain.class0}`} connectNulls />
-                    <Line data={gainRows} dataKey="y1" stroke="#fbbf24" strokeWidth={2} dot={false} isAnimationActive={false} name={`class ${data.cumulative_gain.class1}`} connectNulls />
+                    <ReferenceLine segment={chance} stroke="#8b95ab" strokeDasharray="4 4" name="baseline" />
+                    <Line dataKey="y" stroke="#34d399" strokeWidth={2} dot={false} isAnimationActive={false} name={`class ${data.cumulative_gain.class0}`} connectNulls />
+                    <Line dataKey="y1" stroke="#fbbf24" strokeWidth={2} dot={false} isAnimationActive={false} name={`class ${data.cumulative_gain.class1}`} connectNulls />
                   </LineChart>
                 </ResponsiveContainer>
               </div>
@@ -444,15 +489,15 @@ function CurvesCard({ task, bundles, labelOf }: { task: string; bundles: BundleS
               <h4 className="hm-title">Lift — class {data.lift.class0} vs class {data.lift.class1}</h4>
               <div style={{ height: 300 }}>
                 <ResponsiveContainer width="100%" height="100%">
-                  <LineChart margin={{ top: 8, right: 16, bottom: 4, left: 0 }}>
+                  <LineChart data={liftRows} margin={{ top: 8, right: 16, bottom: 4, left: 0 }}>
                     <CartesianGrid stroke="#232c40" strokeDasharray="3 3" />
                     <XAxis type="number" dataKey="x" domain={[0, 1]} tick={{ fill: "#8b95ab", fontSize: 12 }} label={{ value: "Percentage of sample", position: "insideBottom", offset: -2, fill: "#8b95ab", fontSize: 12 }} />
-                    <YAxis type="number" dataKey="y" domain={[0, "auto"]} tick={{ fill: "#8b95ab", fontSize: 12 }} label={{ value: "Lift", angle: -90, position: "insideLeft", fill: "#8b95ab", fontSize: 12 }} />
+                    <YAxis type="number" domain={[0, "auto"]} tick={{ fill: "#8b95ab", fontSize: 12 }} label={{ value: "Lift", angle: -90, position: "insideLeft", fill: "#8b95ab", fontSize: 12 }} />
                     <Tooltip contentStyle={{ background: "#131926", border: "1px solid #232c40" }} />
                     <Legend wrapperStyle={{ fontSize: 12 }} />
-                    <Line data={liftBaseline} stroke="#8b95ab" strokeDasharray="4 4" dot={false} isAnimationActive={false} name="baseline (lift = 1)" />
-                    <Line data={liftRows} dataKey="y" stroke="#34d399" strokeWidth={2} dot={false} isAnimationActive={false} name={`class ${data.lift.class0}`} connectNulls />
-                    <Line data={liftRows} dataKey="y1" stroke="#fbbf24" strokeWidth={2} dot={false} isAnimationActive={false} name={`class ${data.lift.class1}`} connectNulls />
+                    <ReferenceLine y={1} stroke="#8b95ab" strokeDasharray="4 4" />
+                    <Line dataKey="y" stroke="#34d399" strokeWidth={2} dot={false} isAnimationActive={false} name={`class ${data.lift.class0}`} connectNulls />
+                    <Line dataKey="y1" stroke="#fbbf24" strokeWidth={2} dot={false} isAnimationActive={false} name={`class ${data.lift.class1}`} connectNulls />
                   </LineChart>
                 </ResponsiveContainer>
               </div>

@@ -246,6 +246,35 @@ def test_repeated_trial_failures_are_capped_at_warning(client):
     assert levels.count("DEBUG") == 3
 
 
+def test_an_invalid_trial_reports_its_reason_in_the_log_line(client):
+    job = {"job_id": "reason-test", "task_name": "reason", "kind": "test"}
+    token = logs.set_current_job(job)
+    try:
+        logs.trial_callback(
+            {
+                "trial": 0,
+                "phase": "init",
+                "status": "invalid",
+                "score": None,
+                "params": {"l1_ratio": 1.0},
+                "error": (
+                    "pipeline preprocessing failed before evaluation:\n"
+                    "ValueError: Solver lbfgs supports only 'l2' or None penalties, "
+                    "got l1 penalty."
+                ),
+            }
+        )
+    finally:
+        logs.reset_current_job(token)
+
+    entries = logs.store.query(job_id="reason-test")["entries"]
+    message = next(entry["message"] for entry in entries if entry.get("trial") == 0)
+    # The reason travels with the trial: "invalid" alone cannot be acted on.
+    assert "Solver lbfgs supports only" in message
+    assert "\n" not in message
+    assert message.startswith("trial 0 (init) invalid: ")
+
+
 def _register(client, task):
     import numpy as np
 

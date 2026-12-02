@@ -28,6 +28,24 @@ def _int_env(name, default):
     return parsed if parsed > 0 else default
 
 
+def _optional_int_env(name, default):
+    """Like :func:`_int_env`, but ``0`` is a valid value (meaning "unlimited")."""
+    raw = (os.environ.get(name) or "").strip()
+    if not raw:
+        return default
+    try:
+        parsed = int(raw)
+    except ValueError:
+        return default
+    return parsed if parsed >= 0 else default
+
+
+def _choice_env(name, default, choices):
+    """Read one of ``choices`` from the environment, falling back on bad input."""
+    raw = (os.environ.get(name) or "").strip().lower()
+    return raw if raw in choices else default
+
+
 class Settings:
     """Resolves the on-disk layout under a single configurable root directory.
 
@@ -67,6 +85,14 @@ class Settings:
       ``SKSURROGATE_RATE_LIMIT_INFERENCE_PER_MINUTE`` (default 300). Buckets are
       per process, so a multi-worker deployment gets per-worker limits — put a
       real limiter in front of a public deployment.
+    - ``SKSURROGATE_JOB_ISOLATION``: ``thread`` (default) or ``process``. Under
+      ``process`` each experiment/pipeline-optimization job runs in a child
+      process with its own process group, which is what makes a hard wall-clock
+      deadline possible (see :mod:`api.isolation`).
+    - ``SKSURROGATE_JOB_TIMEOUT_S``: hard deadline per job in seconds (default
+      ``3600``; ``0`` disables it). Enforced only under ``process`` isolation.
+    - ``SKSURROGATE_JOB_STOP_GRACE_S``: seconds a job gets to reach a checkpoint
+      after the deadline fires (default ``20``) before it is killed.
     """
 
     def __init__(self, root=None):
@@ -89,6 +115,30 @@ class Settings:
             "SKSURROGATE_RATE_LIMIT_INFERENCE_PER_MINUTE", 300
         )
         self.cors_origins = [o.strip() for o in os.environ.get("SKSURROGATE_API_CORS_ORIGINS", "").split(",") if o.strip()]
+
+        # -- job runtime budget -------------------------------------------
+        #: Where a job runs. ``thread`` is the historical pool; ``process`` runs
+        #: each heavy job in a child process so it can be killed at a deadline.
+        #: The default is ``thread`` because an in-process job inherits test
+        #: monkeypatches and starts instantly; deployments that must survive a
+        #: runaway fit (docker-compose does) opt into ``process``.
+        self.job_isolation = _choice_env(
+            "SKSURROGATE_JOB_ISOLATION", "thread", {"thread", "process"}
+        )
+        #: Hard wall-clock budget per job, in seconds. ``0`` disables the
+        #: deadline. Only enforced under ``process`` isolation, where the job can
+        #: actually be stopped.
+        self.job_timeout_seconds = _optional_int_env("SKSURROGATE_JOB_TIMEOUT_S", 3600)
+        #: Seconds a job gets to reach a checkpoint after its deadline is hit,
+        #: before its process group is killed.
+        self.job_stop_grace_seconds = float(
+            _optional_int_env("SKSURROGATE_JOB_STOP_GRACE_S", 20)
+        )
+
+    @property
+    def job_deadline(self):
+        """The effective per-job deadline in seconds, or ``None`` when unlimited."""
+        return None if self.job_timeout_seconds <= 0 else float(self.job_timeout_seconds)
 
     @property
     def auth_db_path(self):

@@ -45,6 +45,13 @@ The default operators are:
     Carries the best parents into the next generation.
 ``MaxGenTermination``
     Stops when ``generation_num`` reaches ``max_generations``.
+``TimeLimitTermination``
+    Stops when the wall-clock budget (``time_limit`` seconds) is exhausted. The
+    clock starts on the first check, and the budget is per run attempt: a
+    resumed run gets a fresh clock. It is combined with ``MaxGenTermination``
+    through ``AnyTermination`` whenever ``time_limit`` is given, so a slow
+    fitness function cannot hold the run open past the deadline by much more
+    than one generation.
 
 Quick start
 ===========
@@ -139,6 +146,13 @@ Constructor parameters
 ``max_generations``
     Maximum generation count for the default termination operator. The default
     is ``50``.
+``time_limit``
+    Wall-clock budget for the whole run, in seconds. ``None`` (the default) is
+    unlimited, which keeps the historical behaviour; any number combines
+    ``MaxGenTermination`` with ``TimeLimitTermination``. The run records why it
+    stopped in ``termination_reason`` (``"max_generations"`` or
+    ``"time_limit"``), and the checkpoint written before the last generation is
+    kept, so the run can be resumed with a fresh budget.
 ``genes``
     Complete gene list used by mutation. If omitted, it is inferred from the
     population.

@@ -37,7 +37,12 @@ EXPERIMENT_COMPONENTS: list[dict[str, object]] = [
         "description": "Linear baseline; strong on small, well-scaled data.",
         "params": {
             "C": {"type": "real", "low": 0.01, "high": 10},
-            "penalty": {"type": "categorical", "items": ["l2", "l1"]},
+            # sklearn >= 1.8 replaced the `penalty` axis with `l1_ratio`
+            # (`penalty` is removed in 1.10). The solver is not searched: the
+            # estimator defaults to lbfgs, which cannot run an L1 penalty, so the
+            # search pins liblinear next to every l1_ratio=1 candidate instead of
+            # sampling a cell that can only be recorded `invalid`.
+            "l1_ratio": {"type": "categorical", "items": [0.0, 1.0]},
         },
     },
     {
