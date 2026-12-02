@@ -887,6 +887,17 @@ function BacktestCard({
  * p-value and the ordinal effect size are separate columns, and the payload's
  * exploratory-selection warning is rendered rather than hidden.
  */
+
+/**
+ * A bundle label is either an alias or a `{name}-{32 hex}` version, sometimes
+ * `{alias}-{version}`. Eight hex digits separate the two bundles a user is
+ * comparing and keep the dense tables readable; the full id stays in `title`.
+ */
+function compactLabel(label: string): string {
+  const match = /^(.*-)?([0-9a-f]{32})$/.exec(label);
+  return match ? `${match[1] ?? ""}${match[2].slice(0, 8)}` : label;
+}
+
 function ComparisonCard({
   task,
   bundles,
@@ -979,7 +990,9 @@ function ComparisonCard({
                       checked={selected.includes(bundle.model_version)}
                       onChange={() => toggle(bundle.model_version)}
                     />
-                    <span>{labelOf(bundle.model_version)}</span>
+                    <span title={labelOf(bundle.model_version)} className="mono">
+                      {compactLabel(labelOf(bundle.model_version))}
+                    </span>
                   </label>
                 ))}
               </div>
@@ -1000,8 +1013,8 @@ function ComparisonCard({
               <select value={control} onChange={(event) => setControl(event.target.value)}>
                 <option value="">First selected bundle</option>
                 {selected.map((version) => (
-                  <option key={version} value={version}>
-                    {labelOf(version)}
+                  <option key={version} value={version} title={labelOf(version)}>
+                    {compactLabel(labelOf(version))}
                   </option>
                 ))}
               </select>
@@ -1030,7 +1043,9 @@ function ComparisonCard({
                 rows={result.models}
                 keyOf={(row) => row.model_version}
                 render={(row) => [
-                  labelOf(row.model_version),
+                  <td key="model" className="mono" title={labelOf(row.model_version)}>
+                    {compactLabel(labelOf(row.model_version))}
+                  </td>,
                   `${fmtNum(row.score_mean)} ± ${fmtNum(row.score_std)}`,
                   fmtNum(row.scored_folds),
                   row.rank
@@ -1052,7 +1067,13 @@ function ComparisonCard({
                 rows={result.statistics.comparisons}
                 keyOf={(row) => `${row.treatment}-${row.control}`}
                 render={(row) => [
-                  `${labelOf(row.treatment)} vs ${labelOf(row.control)}`,
+                  <td
+                    key="pair"
+                    className="mono"
+                    title={`${labelOf(row.treatment)} vs ${labelOf(row.control)}`}
+                  >
+                    {compactLabel(labelOf(row.treatment))} vs {compactLabel(labelOf(row.control))}
+                  </td>,
                   fmtNum(row.mean_delta),
                   `${fmtNum(row.ci_low)} … ${fmtNum(row.ci_high)}`,
                   `${row.wins}/${row.ties}/${row.losses}`,
@@ -1064,12 +1085,12 @@ function ComparisonCard({
               <h3>Score / complexity / cost</h3>
               <p className="muted">
                 Pareto front (higher score, fewer parameters, lower fit + predict cost):{" "}
-                {result.trade_off.pareto_frontier.map((version) => labelOf(version)).join(", ") || "—"}.
+                {result.trade_off.pareto_frontier.map((version) => compactLabel(labelOf(version))).join(", ") || "—"}.
                 {result.trade_off.simpler_within_tolerance.simpler && (
                   <>
                     {" "}
                     Simpler model within δ = {fmtNum(result.trade_off.simpler_within_tolerance.tolerance)} of the
-                    best: <strong>{labelOf(result.trade_off.simpler_within_tolerance.simpler)}</strong>.
+                    best: <strong>{compactLabel(labelOf(result.trade_off.simpler_within_tolerance.simpler))}</strong>.
                   </>
                 )}
               </p>
