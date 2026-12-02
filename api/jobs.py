@@ -191,8 +191,10 @@ class JobManager:
         The jobs directory is a convenient place to drop scratch files, and a job
         that was killed mid-flight can leave one behind. A foreign file must never
         take down the list endpoint (it did: ``KeyError: 'created_at'`` -> 500 on
-        every ``GET /api/jobs``), so anything that does not carry the two fields
-        that identify a record is skipped.
+        every ``GET /api/jobs``), so anything without a ``job_id`` is skipped. A
+        record that has a ``job_id`` but no ``created_at`` is still a record — job
+        records written by hand or by an older build must stay readable — so the
+        timestamp is only used for ordering, with a safe fallback.
         """
         try:
             record = json.loads(path.read_text(encoding="utf-8"))
@@ -200,7 +202,7 @@ class JobManager:
             return None
         if not isinstance(record, dict):
             return None
-        if not record.get("job_id") or not record.get("created_at"):
+        if not record.get("job_id"):
             return None
         return record
 
@@ -221,7 +223,11 @@ class JobManager:
                 records.append(public_record(read_artifact("job", record)))
         if task_name is not None:
             records = [record for record in records if record["task_name"] == task_name]
-        return sorted(records, key=lambda record: record["created_at"], reverse=True)
+        return sorted(
+            records,
+            key=lambda record: record.get("created_at") or "",
+            reverse=True,
+        )
 
     def rename(self, job_id, label, *, actor=None):
         """Set (or clear, with ``None``) the job's custom label and return the record.
