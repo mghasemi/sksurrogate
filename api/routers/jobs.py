@@ -33,7 +33,9 @@ router = APIRouter(prefix="/api/jobs", tags=["jobs"])
 ACTIVE_STATUSES = ("queued", "running")
 
 #: Statuses a resume may start from; each needs a saved request and a checkpoint.
-RESUMABLE_STATUSES = ("failed", "paused", "interrupted")
+#: ``timed_out`` is included because a budget stop keeps the checkpoint on
+#: purpose: the natural next action is to resume with a larger budget.
+RESUMABLE_STATUSES = ("failed", "paused", "interrupted", "timed_out")
 
 #: Job kinds whose work can be resumed from an EOA checkpoint.
 RESUMABLE_KINDS = ("experiment", "optimize_pipeline")
@@ -51,6 +53,9 @@ SUMMARY_FIELDS = (
     "created_at",
     "updated_at",
     "heartbeat_at",
+    "elapsed_seconds",
+    "deadline_s",
+    "timeout",
     "log_counts",
 )
 

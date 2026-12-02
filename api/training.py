@@ -1361,12 +1361,19 @@ def fit_experiment_bundle(
     resume=False,
     n_jobs=None,
     label=None,
+    time_limit=None,
 ):
     """Run an AML/EOA pipeline search and wrap the best fitted pipeline into a ``ModelBundle``.
 
     The cross-validation splitter persisted for the task (see
     ``PUT /api/datasets/{task}/cv``) is used for the search when present;
     otherwise scikit-learn's default fold convention applies.
+
+    ``time_limit`` is a wall-clock budget in seconds for the search itself. Both
+    search strategies honour it — the surrogate search between candidate
+    evaluations, EOA between generations — so a slow candidate cannot hold the
+    run open past the deadline by more than one evaluation. ``None`` means
+    unlimited, which is the historical behaviour.
     """
     target, metadata = get_registered_target(task_name)
     # Refuse a scorer whose family contradicts the search's estimators before the
@@ -1456,6 +1463,7 @@ def fit_experiment_bundle(
         conditional=conditional,
         callbacks=[logs.trial_callback],
         n_jobs=n_jobs,
+        time_limit=time_limit,
         # Cooperative pause/cancel: checked between candidate evaluations.
         stop_check=control.stop_requested,
         **stacking,
@@ -1654,6 +1662,7 @@ def fit_pipeline_bundle(
     n_jobs=None,
     resume=False,
     label=None,
+    time_limit=None,
 ):
     """Optimize one explicit pipeline structure and wrap the result into a ``ModelBundle``.
 
@@ -1662,6 +1671,8 @@ def fit_pipeline_bundle(
     the task's search-space config, tuned with a bounded surrogate search when
     parameters are given, and wrapped into a bundle. Estimators without any
     parameter spec fall back to plain cross-validated fitting.
+
+    ``time_limit`` (seconds) bounds that surrogate search; ``None`` is unlimited.
     """
     if not seq or any(not isinstance(name, str) for name in seq):
         raise bad_request("seq must be a non-empty list of estimator class names")
@@ -1716,6 +1727,7 @@ def fit_pipeline_bundle(
         random_state=random_state,
         cv=cv if cv is not None else 3,
         callbacks=[logs.trial_callback],
+        time_limit=time_limit,
         stop_check=control.stop_requested,
         **stacking,
     )

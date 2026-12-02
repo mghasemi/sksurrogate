@@ -94,6 +94,9 @@ class JobLogStore:
         self._entries = {}
         self._counts = {}
         self._seq = {}
+        #: Bytes on disk when ``_entries[job_id]`` was last read; a change means
+        #: another writer (a job's child process) appended to the JSONL file.
+        self._sizes = {}
         self._lock = threading.RLock()
 
     # -- storage ---------------------------------------------------------
@@ -140,6 +143,11 @@ class JobLogStore:
         job_id = str(job["job_id"])
         level_name = normalise_level(level)
         with self._lock:
+            # A job this process knows nothing about may already have lines on
+            # disk (written by a job's child process, or before a restart).
+            # Seeding from the file keeps the seq counter and the cache honest.
+            if job_id not in self._entries:
+                self._reload(job_id)
             seq = self._seq.get(job_id, 0) + 1
             self._seq[job_id] = seq
             entry = {
@@ -163,29 +171,59 @@ class JobLogStore:
             counts = self._counts.setdefault(job_id, {name: 0 for name in LEVELS})
             counts[level_name] += 1
             self._append_file(job_id, entry)
+            self._sizes[job_id] = self._file_size(job_id)
             return dict(entry)
 
     # -- reads -----------------------------------------------------------
+    def forget(self, job_id):
+        """Drop this process's cache for one job; the JSONL file is authoritative.
+
+        Used after a job ran in a child process: the child appended its lines to
+        the same file, and the parent must re-read it instead of serving the
+        stale in-memory deque.
+        """
+        job_id = str(job_id)
+        with self._lock:
+            self._entries.pop(job_id, None)
+            self._counts.pop(job_id, None)
+            self._seq.pop(job_id, None)
+            self._sizes.pop(job_id, None)
+
+    def _file_size(self, job_id):
+        try:
+            return self.path_for(job_id).stat().st_size
+        except OSError:
+            return 0
+
     def entries(self, job_id):
         """All known entries for one job (memory first, then the JSONL file)."""
         job_id = str(job_id)
         with self._lock:
-            if job_id in self._entries:
-                return [dict(entry) for entry in self._entries[job_id]]
+            cached = self._entries.get(job_id)
+            # A different process (a job's child process, or a second API worker)
+            # can append to the file; a size change invalidates the cache.
+            if cached is not None and self._file_size(job_id) == self._sizes.get(job_id):
+                return [dict(entry) for entry in cached]
+            self._reload(job_id)
+            return [dict(entry) for entry in self._entries.get(job_id, ())]
+
+    def _reload(self, job_id):
+        """Replace the in-memory cache for ``job_id`` with the JSONL file's lines."""
+        size_before = self._file_size(job_id)
         loaded = self._load_from_file(job_id)
-        with self._lock:
-            entries = deque(loaded[-self.max_entries:], maxlen=self.max_entries)
-            self._entries[job_id] = entries
-            counts = {name: 0 for name in LEVELS}
-            seq = 0
-            for entry in loaded:
-                name = entry.get("level")
-                if name in counts:
-                    counts[name] += 1
-                seq = max(seq, int(entry.get("seq") or 0))
-            self._counts.setdefault(job_id, counts)
-            self._seq[job_id] = max(self._seq.get(job_id, 0), seq)
-            return [dict(entry) for entry in entries]
+        entries = deque(loaded[-self.max_entries:], maxlen=self.max_entries)
+        self._entries[job_id] = entries
+        self._sizes[job_id] = size_before
+        counts = {name: 0 for name in LEVELS}
+        seq = 0
+        for entry in loaded:
+            name = entry.get("level")
+            if name in counts:
+                counts[name] += 1
+            seq = max(seq, int(entry.get("seq") or 0))
+        self._counts[job_id] = counts
+        self._seq[job_id] = max(self._seq.get(job_id, 0), seq)
+        return entries
 
     def counts(self, job_id):
         """Per-level counts for one job (zeros when nothing was captured)."""

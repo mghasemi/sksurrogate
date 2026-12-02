@@ -223,8 +223,27 @@ class JobManager:
         self._write(record)
         return record
 
-    def submit(self, task_name, kind, fn_factory, *, backend="local", metadata_factory=None, label=None):
-        """Run ``fn_factory(job_id)()`` in the background; result must be a JSON-safe dict."""
+    def submit(
+        self,
+        task_name,
+        kind,
+        fn_factory,
+        *,
+        backend="local",
+        metadata_factory=None,
+        label=None,
+        isolation="thread",
+        deadline_s=None,
+    ):
+        """Run ``fn_factory(job_id)()`` in the background; result must be a JSON-safe dict.
+
+        ``isolation="process"`` runs the callable in a child process instead of a
+        pool thread, which is what makes ``deadline_s`` a *hard* wall-clock limit:
+        a thread cannot be killed, so a job stuck inside a C-level fit would keep
+        running long after any thread-side timeout. The child is asked to stop at
+        its next checkpoint first and terminated only if it ignores that; either
+        way the checkpoint written so far is kept (see :mod:`api.isolation`).
+        """
         job_id = uuid.uuid4().hex
         record = {
             "job_id": job_id,
@@ -241,6 +260,10 @@ class JobManager:
             # What the job is allowed to use. Recorded at submit time because a
             # settings change afterwards must not rewrite the history of a run.
             "compute": compute.limits(),
+            # How the job is executed and how long it may run. Recorded for the
+            # same reason: a later settings change must not rewrite history.
+            "isolation": "process" if isolation == "process" and backend != "dask" else "thread",
+            "deadline_s": None if deadline_s is None else float(deadline_s),
         }
         if metadata_factory is not None:
             record.update(metadata_factory(job_id))
@@ -329,10 +352,31 @@ class JobManager:
                     finally:
                         client.close()
                         cluster.close()
+                    record["status"] = "completed"
+                    logs.log_event("INFO", "Job completed (kind=%s)" % kind)
+                elif record.get("isolation") == "process":
+                    # Hard deadline: the child owns its own process group, so a
+                    # stuck fit can be terminated without touching other jobs.
+                    from . import isolation as job_isolation
+
+                    verdict = job_isolation.run_isolated(
+                        {"job_id": job_id, "task_name": task_name, "kind": kind},
+                        fn,
+                        jobs_dir=settings.jobs_dir,
+                        home=settings.root,
+                        compute_limits=record.get("compute"),
+                        deadline_s=record.get("deadline_s"),
+                        stop_mode=lambda: control_obj.mode,
+                        stop_grace_s=settings.job_stop_grace_seconds,
+                    )
+                    # The child wrote its own log lines to the same JSONL file;
+                    # drop this process's cache so they become visible.
+                    logs.store.forget(job_id)
+                    self._apply_verdict(record, control_obj, kind, verdict)
                 else:
                     record["result"] = fn()
-                record["status"] = "completed"
-                logs.log_event("INFO", "Job completed (kind=%s)" % kind)
+                    record["status"] = "completed"
+                    logs.log_event("INFO", "Job completed (kind=%s)" % kind)
             except Exception as exc:
                 from SKSurrogate.structsearch import SearchStopped
 
@@ -376,6 +420,63 @@ class JobManager:
 
         compute.job_executor().submit(_run)
         return job_id
+
+    def _apply_verdict(self, record, control_obj, kind, verdict):
+        """Turn a child-process verdict into the job's terminal record.
+
+        A deadline always wins over the child's own verdict: a job that happened
+        to stop cleanly a fraction of a second after its budget expired is still
+        reported as ``timed_out``, with its checkpoint kept — the point of the
+        budget is an upper bound a caller can rely on.
+        """
+        status = verdict.get("status")
+        record["elapsed_seconds"] = verdict.get("elapsed_s")
+        record["runner_exit"] = verdict.get("runner_exit")
+        if verdict.get("stderr_tail"):
+            record["runner_stderr"] = verdict["stderr_tail"]
+
+        if status == "completed":
+            record["result"] = verdict.get("result")
+            record["status"] = "completed"
+            logs.log_event("INFO", "Job completed (kind=%s)" % kind)
+            return
+
+        if verdict.get("deadline") is not None:
+            record["status"] = "timed_out"
+            record["timeout"] = verdict["deadline"]
+            record["stopped_at"] = _now()
+            record["error"] = verdict.get("error") or (
+                "Job exceeded its wall-clock deadline and was stopped; the checkpoint "
+                "written so far is kept."
+            )
+            logs.log_event(
+                "WARNING",
+                "Job exceeded its %.0f s deadline (kind=%s); stopped%s"
+                % (
+                    float(verdict["deadline"].get("limit_s") or 0.0),
+                    kind,
+                    " after a clean checkpoint" if not verdict.get("killed") else " and was terminated",
+                ),
+            )
+            return
+
+        if status == "stopped":
+            stop = verdict.get("stop") or {}
+            control_obj.mode = stop.get("mode") or control_obj.mode or "cancel"
+            control_obj.requested_at = stop.get("requested_at") or _now()
+            control_obj.requested_by = stop.get("requested_by")
+            if verdict.get("error"):
+                record["stop_reason"] = verdict["error"]
+            self._finish_stopped(record, control_obj, kind)
+            return
+
+        record["status"] = "failed"
+        record["error"] = verdict.get("traceback") or verdict.get("error") or "Job failed"
+        logs.log_event(
+            "ERROR",
+            "Job failed: %s" % (verdict.get("error") or "unknown error"),
+            detail=record["error"],
+        )
 
     def _finish_stopped(self, record, control_obj, kind):
         """Record a stop request as ``paused`` (resumable) or ``cancelled``."""

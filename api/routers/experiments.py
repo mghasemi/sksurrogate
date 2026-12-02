@@ -84,6 +84,12 @@ class RunExperimentRequest(BaseModel):
     forbidden: list[list] | None = None  # [["param", value], ...] disallowed combinations
     backend: Literal["local", "dask"] = "local"
     label: str | None = None  # optional human name for the job and its bundle
+    #: Wall-clock budget for the run, in seconds (``None`` = the API default).
+    #: The search stops itself at this limit, between candidate evaluations, and
+    #: keeps its best result so far; the job is terminated at twice the limit,
+    #: which leaves room for the final refit and bundle write. A budget is the
+    #: only way to bound a candidate whose fit never returns.
+    time_limit_s: int | None = Field(default=None, gt=0)
 
     @model_validator(mode="before")
     @classmethod
@@ -272,6 +278,7 @@ def submit_experiment(task_name, body, *, checkpoint_job_id=None, run_id=None):
                 strategy=body.strategy,
                 resume=checkpoint_job_id is not None,
                 label=body.label,
+                time_limit=body.time_limit_s,
             )
             bundles_dir = settings.task_bundles_dir(task_name)
             bundles_dir.mkdir(parents=True, exist_ok=True)
@@ -323,6 +330,11 @@ def submit_experiment(task_name, body, *, checkpoint_job_id=None, run_id=None):
         backend=body.backend,
         metadata_factory=metadata_for_job,
         label=body.label,
+        isolation=settings.job_isolation,
+        # The search stops itself at ``time_limit_s``; the hard kill is the
+        # safety net for a single fit that never returns, and is set at twice
+        # the budget so the final refit and bundle write still fit inside it.
+        deadline_s=(2.0 * body.time_limit_s if body.time_limit_s else settings.job_deadline),
     )
     return _submitted(job_id)
 
@@ -367,6 +379,8 @@ class OptimizePipelineRequest(BaseModel):
     owner: str | None = None
     run_id: str | None = None
     label: str | None = None  # optional human name for the job and its bundle
+    #: Wall-clock budget for the run, in seconds; see ``RunExperimentRequest``.
+    time_limit_s: int | None = Field(default=None, gt=0)
 
 
 @router.post("/{task_name}/optimize-pipeline")
@@ -408,6 +422,7 @@ def submit_optimize_pipeline(task_name, body, *, checkpoint_job_id=None, run_id=
                 run_id=effective_run_id or job_id,
                 resume=checkpoint_job_id is not None,
                 label=body.label,
+                time_limit=body.time_limit_s,
             )
             bundles_dir = settings.task_bundles_dir(task_name)
             bundles_dir.mkdir(parents=True, exist_ok=True)
@@ -439,6 +454,8 @@ def submit_optimize_pipeline(task_name, body, *, checkpoint_job_id=None, run_id=
         make_job,
         metadata_factory=metadata_for_job,
         label=body.label,
+        isolation=settings.job_isolation,
+        deadline_s=(2.0 * body.time_limit_s if body.time_limit_s else settings.job_deadline),
     )
     return _submitted(job_id)
 
