@@ -71,8 +71,15 @@ def _tail(path, limit=4000):
 
 
 def paths(jobs_dir, job_id):
-    """The per-job scratch paths used by the parent and the child."""
-    base = Path(jobs_dir)
+    """The per-job scratch paths used by the parent and the child.
+
+    Scratch lives in a ``.runner`` subdirectory of the jobs directory on purpose:
+    the directory itself is globbed for ``*.json`` records, and a payload left
+    behind by a job that was killed before it could clean up would then be read as
+    a job record — which took the whole list endpoint down with
+    ``KeyError: 'created_at'``.
+    """
+    base = Path(jobs_dir) / ".runner"
     return {
         "payload": base / ("%s.job.json" % job_id),
         "blob": base / ("%s.job.pkl" % job_id),
@@ -119,6 +126,7 @@ def run_isolated(
     ``timed_out`` explain themselves under ``stop``/``deadline``.
     """
     scratch = paths(jobs_dir, job["job_id"])
+    scratch["payload"].parent.mkdir(parents=True, exist_ok=True)
     grace = (
         DEFAULT_STOP_GRACE_SECONDS
         if stop_grace_s is None

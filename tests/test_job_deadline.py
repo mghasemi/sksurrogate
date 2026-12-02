@@ -6,6 +6,7 @@ child process (``python -m api.job_runner``), not a mock, because the whole
 mechanism lives in the process boundary.
 """
 
+import json
 import os
 import time
 from pathlib import Path
@@ -108,19 +109,21 @@ class TestRunIsolated:
         assert verdict["stop"]["mode"] == "pause"
 
 
+@pytest.fixture()
+def client(tmp_path, monkeypatch):
+    """A TestClient bound to a throwaway API home."""
+    pytest.importorskip("httpx")
+    from fastapi.testclient import TestClient
+
+    from api.main import app
+
+    monkeypatch.setattr(settings, "root", tmp_path)
+    settings.ensure()
+    monkeypatch.setitem(settings.__dict__, "job_isolation", "process")
+    return TestClient(app)
+
+
 class TestJobManagerIsolation:
-    @pytest.fixture()
-    def client(self, tmp_path, monkeypatch):
-        pytest.importorskip("httpx")
-        from fastapi.testclient import TestClient
-
-        from api.main import app
-
-        monkeypatch.setattr(settings, "root", tmp_path)
-        settings.ensure()
-        monkeypatch.setitem(settings.__dict__, "job_isolation", "process")
-        return TestClient(app)
-
     def test_completed_job_round_trips_through_the_child_process(self, client):
         def factory(job_id):
             def run():
@@ -166,3 +169,40 @@ class TestJobManagerIsolation:
         assert record["deadline_s"] == 0.5
         # Nothing was deleted: the checkpoint (had one been written) survives.
         assert record.get("cancelled_at") is None
+
+
+class TestScratchIsolation:
+    def test_scratch_files_stay_out_of_the_record_directory(self, tmp_path):
+        def job():
+            return {"ok": True}
+
+        run_isolated(
+            {"job_id": "t-scratch", "task_name": "t", "kind": "test"},
+            job,
+            jobs_dir=tmp_path,
+            home=tmp_path,
+            deadline_s=60,
+        )
+
+        # The jobs directory is globbed for records; a payload left there is read
+        # as one (KeyError: 'created_at' -> 500 on GET /api/jobs).
+        assert list(tmp_path.glob("*.json")) == []
+        assert (tmp_path / ".runner").is_dir()
+        assert any((tmp_path / ".runner").iterdir())
+
+    def test_a_foreign_json_file_does_not_break_the_job_list(self, client):
+        settings.jobs_dir.mkdir(parents=True, exist_ok=True)
+        stray = settings.jobs_dir / "left-behind-by-a-killed-job.job.json"
+        stray.write_text(
+            json.dumps({"job": {"job_id": "nope"}, "blob_path": "/tmp/blob"}), encoding="utf-8"
+        )
+        try:
+            response = client.get("/api/jobs")
+            assert response.status_code == 200
+            ids = [record["job_id"] for record in response.json()["jobs"]]
+            assert "left-behind-by-a-killed-job" not in ids
+            # The real records are still listed, newest first.
+            created = [record["created_at"] for record in response.json()["jobs"]]
+            assert created == sorted(created, reverse=True)
+        finally:
+            stray.unlink()

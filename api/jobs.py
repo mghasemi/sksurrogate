@@ -185,21 +185,40 @@ class JobManager:
             temp_path.write_text(json.dumps(record, default=str), encoding="utf-8")
             temp_path.replace(path)
 
+    def _read_record(self, path):
+        """Read one job record, or ``None`` when the file is not one.
+
+        The jobs directory is a convenient place to drop scratch files, and a job
+        that was killed mid-flight can leave one behind. A foreign file must never
+        take down the list endpoint (it did: ``KeyError: 'created_at'`` -> 500 on
+        every ``GET /api/jobs``), so anything that does not carry the two fields
+        that identify a record is skipped.
+        """
+        try:
+            record = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        if not isinstance(record, dict):
+            return None
+        if not record.get("job_id") or not record.get("created_at"):
+            return None
+        return record
+
     def get(self, job_id):
         path = settings.job_record_path(job_id)
         if not path.exists():
             return None
-        return public_record(
-            read_artifact("job", json.loads(path.read_text(encoding="utf-8")))
-        )
+        record = self._read_record(path)
+        if record is None:
+            return None
+        return public_record(read_artifact("job", record))
 
     def list(self, task_name=None):
-        records = [
-            public_record(
-                read_artifact("job", json.loads(path.read_text(encoding="utf-8")))
-            )
-            for path in settings.jobs_dir.glob("*.json")
-        ]
+        records = []
+        for path in settings.jobs_dir.glob("*.json"):
+            record = self._read_record(path)
+            if record is not None:
+                records.append(public_record(read_artifact("job", record)))
         if task_name is not None:
             records = [record for record in records if record["task_name"] == task_name]
         return sorted(records, key=lambda record: record["created_at"], reverse=True)
