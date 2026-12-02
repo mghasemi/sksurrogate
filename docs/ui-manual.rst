@@ -613,6 +613,15 @@ Then configure the run:
    option stays disabled when a source install lacks the package.
 6. Click **Start experiment**, then follow progress on the page or in **Jobs**.
 
+The **wall-clock ceiling** next to the run settings bounds the whole run, in seconds.
+Leave it blank to use the server's default deadline. A finite value is passed as
+``time_limit_s``: the search stops itself between evaluations at that limit and keeps its
+best result and checkpoint, while the job process is terminated at **twice** the limit so
+a single fit that cannot be interrupted — an RBF ``SVC`` on a large fold, a solver that
+never converges — still has a horizon. A run stopped this way is ``timed_out``, not
+``failed``, and can be resumed with a larger ceiling; the doubling and the two budgets are
+described under *Runtime budgets* in :doc:`controlplane`.
+
 While a run is in flight the page is no longer silent:
 
 * a banner above the fold names the state (``Experiment running`` /
@@ -1368,6 +1377,12 @@ so they remain available after a restart. Loggers are the ``SKSurrogate``
 package loggers plus ``sksurrogate.api`` for job lifecycle and trial events; the
 contract is documented in :doc:`controlplane` and the level mapping in
 :doc:`telemetry`.
+
+A trial line carries its verdict, so a search that rejects candidates does not
+read as a silent loss of trials: a line for an ``invalid`` or ``failed`` trial ends
+with the reason recorded on the trial (``: Solver lbfgs supports only 'l2' or None
+penalties, got l1 penalty.``), truncated to keep one line readable. The same reason
+is on the trial record itself, which the entry detail shows in full.
 
 .. figure:: images/ui-jobs.png
    :alt: Jobs page with kind and status filters

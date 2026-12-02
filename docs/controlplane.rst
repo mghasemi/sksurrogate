@@ -414,6 +414,16 @@ Job status
     One full record (404 when unknown), and ``WS /api/jobs/{job_id}/stream``
     pushes its status until it reaches a terminal state.
 
+The jobs directory holds **records only** — one ``<job_id>.json`` per job — and runner
+scratch lives in ``<jobs_dir>/.runner/`` (child payload, blob, stop flag, result and log).
+That separation is load-bearing: a process-isolated job killed before its cleanup used to
+leave a runner payload next to the records, and a glob of the directory then sorted on a
+record field the payload did not have, so every ``GET /api/jobs`` answered ``500`` and the
+Jobs page went blank. Reads now skip any file that is not a record (unreadable, not an
+object, or without a ``job_id``) and order on ``created_at`` with an empty fallback, so a
+stray file cannot blank the page and a record written without a timestamp — by hand, or by
+an older build — stays readable.
+
 Naming jobs and experiments
 ===========================
 

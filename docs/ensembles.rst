@@ -112,6 +112,19 @@ Soft voting is the one requirement that is checked rather than worked around: it
 every member to expose ``predict_proba``, so a member without one is refused with the
 offending names (hard voting has no such requirement).
 
+**A stacking wrapper uses probabilities only when the member can produce them.**
+``StackingEstimator`` falls back to the decision function, or to the residuals of the last
+step, for a member that cannot, so a stacking step over an ``SVC(probability=False)``
+degrades instead of failing inside every fold. A probe that only checks for the attribute
+is not enough: ``SVC`` exposes ``predict_proba`` and raises ``AttributeError`` unless it
+was built with ``probability=True`` (and newer scikit-learn can drop the attribute
+entirely), so the capability check reads the ``probability`` flag too — the mistake sent
+those steps into a failure per fold instead of onto the fallback. This is the expensive
+option: each stacked step refits its member once per enabled score kind on top of the
+meta-learner, so the search states the ``1 + cv × kinds`` multiplier once per run (16
+fits per stacked step with the defaults) instead of letting a single candidate turn into
+hundreds of fits silently.
+
 Combining models in Python
 ==========================
 
@@ -174,9 +187,13 @@ data.
 
 Cost grows quickly: each member is fitted once per comparison fold, each bagging member
 ``n_estimators`` times per fold, and stacking additionally fits its meta-learner on
-out-of-fold predictions. A combination of ``n`` members with ``k`` folds costs on the order
-of ``n·k`` member fits, so the control plane runs it as a background job and caps a
-selection at twelve members.
+out-of-fold predictions — every stacked wrapper also refits its member once per enabled
+score kind, so one stacked step costs ``1 + cv × kinds`` base fits inside every outer
+fold: 16 with the defaults (``cv=5``, and ``probs``/``decision``/``res`` all enabled). A
+combination of ``n`` members with ``k`` folds therefore costs at least ``n·k`` member
+fits, and much more once stacking is on, which is why the control plane runs it as a
+background job, caps a selection at twelve members, and logs the stacking multiplier once
+per run.
 
 Combining models from the control plane
 =======================================
