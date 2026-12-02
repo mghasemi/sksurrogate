@@ -23,9 +23,30 @@ class _DefaultScoring:
 _DEFAULT_SCORING = _DefaultScoring()
 
 
+def _supports(estimator, method):
+    """Return True when ``method`` can actually be called on ``estimator``.
+
+    ``hasattr`` alone is not enough for scikit-learn's ``SVC``: it always exposes
+    ``predict_proba`` but raises ``AttributeError`` unless ``probability=True``.
+    A stacking step that asked for probabilities therefore failed inside every
+    fold instead of degrading to the ``decision``/``res`` features it can supply.
+    """
+    if not hasattr(estimator, method):
+        return False
+    if method == "predict_proba" and getattr(estimator, "probability", None) is False:
+        return False
+    return True
+
+
 class StackingEstimator(BaseEstimator, TransformerMixin):
     """
     Meta-transformer for adding predictions and/or class probabilities as synthetic feature(s).
+
+    Cost note: every enabled feature kind generates out-of-fold predictions, so a
+    stacked step costs ``1 + cv * (#enabled kinds)`` base-estimator fits, and each
+    of those sits inside the outer cross-validation. A three-step sequence under
+    5-fold CV with the defaults therefore fits its base estimators in the hundreds
+    of times per candidate; disable ``probs``/``decision`` for expensive kernels.
 
     :param estimator: object with fit, predict, and predict_proba methods. The estimator to generate
         synthetic features from.
@@ -74,11 +95,11 @@ class StackingEstimator(BaseEstimator, TransformerMixin):
         X = check_array(X)
         features = [X]
         # add class probabilities as a synthetic feature
-        if self.probs and hasattr(self.estimator, "predict_proba"):
+        if self.probs and _supports(self.estimator, "predict_proba"):
             features.append(self.estimator.predict_proba(X))
 
         # add class decision_function as a synthetic feature
-        if self.decision and hasattr(self.estimator, "decision_function"):
+        if self.decision and _supports(self.estimator, "decision_function"):
             features.append(np.reshape(self.estimator.decision_function(X), (-1, 1)))
 
         # add class prediction as a synthetic feature
@@ -116,7 +137,7 @@ class StackingEstimator(BaseEstimator, TransformerMixin):
             return self.fit(X, y, **fit_params).transform(X)
 
         predictions = {}
-        if self.probs and hasattr(self.estimator, "predict_proba"):
+        if self.probs and _supports(self.estimator, "predict_proba"):
             predictions["probs"] = cross_val_predict(
                 clone(self.estimator),
                 X,
@@ -125,7 +146,7 @@ class StackingEstimator(BaseEstimator, TransformerMixin):
                 method="predict_proba",
                 n_jobs=self.n_jobs,
             )
-        if self.decision and hasattr(self.estimator, "decision_function"):
+        if self.decision and _supports(self.estimator, "decision_function"):
             predictions["decision"] = cross_val_predict(
                 clone(self.estimator),
                 X,
@@ -669,7 +690,37 @@ class AML(BaseEstimator):
         if unknown:
             raise ValueError("Unknown stacking options: %s" % ", ".join(unknown))
         options.update(extra)
+        self._warn_stacking_cost(options)
         return options
+
+    def _warn_stacking_cost(self, options):
+        """Warn once when stacking multiplies the cost of every candidate.
+
+        Each stacked step pays ``1 + cv * (#enabled feature kinds)`` base fits —
+        one out-of-fold prediction per kind plus a refit — and every one of those
+        runs inside each outer fold. With the defaults that is 16 fits per stacked
+        step, so a three-step sequence under 5-fold CV fits its base estimators in
+        the hundreds of times per candidate. That product belongs in the log, not
+        in a user's surprise after a single evaluation has run for an hour.
+        """
+        if getattr(self, "_stacking_cost_warned", False):
+            return
+        self._stacking_cost_warned = True
+        kinds = [name for name in ("probs", "decision", "res") if options.get(name)]
+        cv = options.get("cv")
+        if not kinds or not isinstance(cv, int) or cv < 2:
+            return
+        # ``stacking`` may be None: the individual ``stack_*`` arguments default to
+        # True, so stacking is on unless a caller turns it off explicitly. Gating
+        # this warning on the dict would hide the cost in the most common case.
+        emit(
+            logging.WARNING,
+            "Stacking is enabled (%s, cv=%d): each stacked step costs up to %d× a plain "
+            "fit, multiplied by the outer fold count and by the number of stacked steps "
+            "in the pipeline. Set stacking.probs/decision to false for expensive "
+            "estimators (kernel SVC, boosting) or give the run a time budget."
+            % (", ".join(kinds), cv, 1 + cv * len(kinds)),
+        )
 
     def _apply_resource_limits(self):
         """Clamp the effective parallelism to the configured CPU budget."""
