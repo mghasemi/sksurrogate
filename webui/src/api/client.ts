@@ -2684,7 +2684,7 @@ export const optimizePipeline = (task: string, body: OptimizePipelineRequest) =>
 export const DEFAULT_EXPERIMENT_CONFIG: SearchSpace = {
   "sklearn.linear_model.LogisticRegression": {
     C: { type: "real", low: 1e-6, high: 10 },
-    penalty: { type: "categorical", items: ["l2"] },
+    l1_ratio: { type: "categorical", items: [0.0] },
   },
   "sklearn.tree.DecisionTreeClassifier": {
     criterion: { type: "categorical", items: ["gini", "entropy"] },

@@ -403,6 +403,12 @@ _failure_counts = {}
 _failure_lock = threading.Lock()
 
 
+def _one_line(text, limit=240):
+    """Collapse a multi-line exception message into a single log line."""
+    flat = " ".join(str(text).split())
+    return flat if len(flat) <= limit else flat[: limit - 1] + "…"
+
+
 def trial_callback(event):
     """``callbacks`` hook that turns a core trial event into a log entry.
 
@@ -438,6 +444,10 @@ def trial_callback(event):
     elif status == "pruned":
         level = "DEBUG"
     message = "trial %s (%s) %s" % (trial, phase or "unknown phase", status)
+    if status in ("failed", "invalid"):
+        reason = event.get("error")
+        if reason:
+            message += ": %s" % _one_line(reason)
     if score is not None:
         message += " score=%s" % score
     if params:

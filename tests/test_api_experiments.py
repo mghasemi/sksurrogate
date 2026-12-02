@@ -555,6 +555,44 @@ def test_components_endpoint_reports_backend_availability(client, monkeypatch):
     assert by_fqn["lightgbm.LGBMClassifier"]["available"] is real("lightgbm")
 
 
+def test_a_saved_penalty_space_is_translated_to_l1_ratio():
+    from api.training import translate_legacy_penalty
+
+    config = {
+        "sklearn.linear_model.LogisticRegression": {
+            "C": {"type": "real", "low": 0.01, "high": 10},
+            "penalty": {"type": "categorical", "items": ["l2", "l1"]},
+        },
+        "sklearn.svm.SVC": {"C": {"type": "real", "low": 0.01, "high": 10}},
+    }
+
+    translated = translate_legacy_penalty(config)
+
+    lr = translated["sklearn.linear_model.LogisticRegression"]
+    assert "penalty" not in lr
+    assert lr["l1_ratio"] == {"type": "categorical", "items": [0.0, 1.0]}
+    assert lr["C"] == config["sklearn.linear_model.LogisticRegression"]["C"]
+    # Components without the axis pass through untouched.
+    assert translated["sklearn.svm.SVC"] == config["sklearn.svm.SVC"]
+    # A value with no exact ratio is left exactly as the caller wrote it.
+    unmappable = {
+        "sklearn.linear_model.LogisticRegression": {
+            "penalty": {"type": "categorical", "items": ["elasticnet"]}
+        }
+    }
+    assert translate_legacy_penalty(unmappable) == unmappable
+
+
+def test_logistic_regression_exposes_the_penalty_axis_sklearn_still_has(client):
+    rows = client.get("/api/experiments/components").json()["components"]
+    lr = next(r for r in rows if r["fqn"] == "sklearn.linear_model.LogisticRegression")
+    # 'penalty' is removed in sklearn 1.10; l1_ratio replaced it. The search pins
+    # liblinear for the L1 end, because lbfgs cannot run that penalty and every
+    # such trial used to be recorded `invalid` before a fold ran.
+    assert "l1_ratio" in lr["params"]
+    assert "penalty" not in lr["params"]
+
+
 def test_components_split_by_task(client):
     rows = client.get("/api/experiments/components").json()["components"]
     clf = [r for r in rows if r.get("task") == "classification"]

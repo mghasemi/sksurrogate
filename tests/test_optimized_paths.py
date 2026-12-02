@@ -2858,6 +2858,52 @@ class TestOptimizedPaths(unittest.TestCase):
             )
         )
 
+    def test_an_l1_ratio_space_gets_a_solver_that_can_run_it(self):
+        # The experiment catalog exposes ``l1_ratio`` without a solver. lbfgs is
+        # the estimator default and rejects every L1 fit, so such a candidate used
+        # to be recorded ``invalid`` before a fold ran — half of each
+        # LogisticRegression draw wasted. The search pins liblinear instead.
+        import numpy as np
+
+        rng = np.random.RandomState(0)
+        X = rng.normal(size=(80, 4))
+        y = (X[:, 0] + 0.5 * rng.normal(size=80) > 0).astype(int)
+        search = SurrogateRandomCV(
+            LogisticRegression(max_iter=200),
+            {"l1_ratio": Categorical([1.0]), "C": Real(0.1, 1.0)},
+            cv=2,
+            n_jobs=1,
+            max_iter=2,
+            min_evals=1,
+            refit=True,
+            random_state=0,
+        )
+
+        search.fit(X, y)
+
+        self.assertEqual([r["status"] for r in search.evaluation_history_], ["complete"] * 2)
+        self.assertEqual(search.best_params_["solver"], "liblinear")
+        self.assertEqual(search.best_estimator_.get_params()["solver"], "liblinear")
+        self.assertTrue(np.isfinite(search.best_score_))
+        self.assertEqual(len(search.predict(X[:3])), 3)
+
+    def test_an_explicit_solver_is_not_overridden_by_the_penalty_pin(self):
+        search = SurrogateRandomCV(
+            LogisticRegression(max_iter=100),
+            {"l1_ratio": Categorical([1.0])},
+            cv=2,
+            max_iter=1,
+            min_evals=1,
+            refit=False,
+        )
+
+        pinned = search._pin_penalty_solver({"l1_ratio": 1.0, "solver": "saga"})
+        self.assertEqual(pinned["solver"], "saga")
+        # A defaulted lbfgs cannot honour L1, so it is replaced.
+        self.assertEqual(search._pin_penalty_solver({"l1_ratio": 1.0})["solver"], "liblinear")
+        # l2 candidates keep the default solver untouched.
+        self.assertNotIn("solver", search._pin_penalty_solver({"l1_ratio": 0.0}))
+
     def test_surrogate_cv_rejects_unknown_search_parameters_before_evaluation(self):
         search = SurrogateRandomCV(
             LogisticRegression(max_iter=100),

@@ -1123,6 +1123,43 @@ def _transformation_entry(step):
     return {"class": "%s.%s" % (step.__class__.__module__, step.__class__.__qualname__)}
 
 
+#: Components whose ``penalty`` axis sklearn 1.8 replaced with ``l1_ratio``.
+#: Only the two values that map exactly are translated (``l2`` -> 0, ``l1`` -> 1);
+#: ``elasticnet``/``none`` have no single ratio and are left to the caller.
+LEGACY_PENALTY_TO_L1_RATIO = {
+    "sklearn.linear_model.LogisticRegression": {"l2": 0.0, "l1": 1.0},
+}
+
+
+def translate_legacy_penalty(config):
+    """Map a saved ``penalty`` space onto ``l1_ratio`` where the mapping is exact.
+
+    Spaces saved before sklearn 1.8 name ``penalty`` ("l2"/"l1"). That release
+    derives the penalty from ``l1_ratio`` and deprecates ``penalty`` (removed in
+    1.10), and the default solver cannot run ``l1`` at all — so a saved space kept
+    sampling a cell that was recorded ``invalid`` before a fold ran. Translating
+    keeps old experiments evaluable instead of silently wasting half their draws.
+    """
+    if not isinstance(config, dict):
+        return config
+    translated = {}
+    for name, params in config.items():
+        mapping = LEGACY_PENALTY_TO_L1_RATIO.get(name)
+        spec = (params or {}).get("penalty") if isinstance(params, dict) else None
+        items = spec.get("items") if isinstance(spec, dict) else None
+        if mapping is None or not items or not set(items) <= set(mapping):
+            translated[name] = params
+            continue
+        translated[name] = {
+            key: value for key, value in params.items() if key != "penalty"
+        }
+        translated[name]["l1_ratio"] = {
+            "type": "categorical",
+            "items": [mapping[value] for value in items],
+        }
+    return translated
+
+
 def build_search_param(spec):
     """Convert a JSON param spec (``{"type": "real"|"integer"|"categorical", ...}``) into a structsearch range.
 
@@ -1416,6 +1453,7 @@ def fit_experiment_bundle(
         raise bad_request("strategy must be 'eoa' or 'exhaustive'")
     requested_config = config
     config, stacking = extract_stacking(config or {})
+    config = translate_legacy_penalty(config)
     parsed_config = {
         estimator: {name: build_search_param(spec) for name, spec in params.items()}
         for estimator, params in config.items()

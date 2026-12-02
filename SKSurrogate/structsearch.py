@@ -50,6 +50,37 @@ logger = get_logger(__name__)
 SCIPY_CONSTRAINED_SOLVERS = frozenset({"COBYLA", "SLSQP", "trust-constr", "COBYQA"})
 
 
+def _version_tuple(version):
+    """Parse a dotted version into comparable integers (``"1.9.1rc1"`` -> (1, 9, 1))."""
+    parts = []
+    for chunk in str(version).split("."):
+        digits = "".join(char for char in chunk if char.isdigit())
+        if not digits:
+            break
+        parts.append(int(digits))
+    return tuple(parts)
+
+
+def _installed_sklearn_version():
+    """The scikit-learn version, or an empty tuple when it cannot be read.
+
+    An unknown version behaves like the modern one (no ``penalty`` pinning):
+    passing a deprecated ``penalty`` is the riskier assumption.
+    """
+    try:
+        import sklearn
+
+        return _version_tuple(sklearn.__version__)
+    except Exception:
+        return ()
+
+
+#: sklearn 1.8 deprecated ``penalty`` in favour of ``l1_ratio``; before that,
+#: ``l1_ratio`` only refines an ``elasticnet`` penalty and a bare ``l1_ratio=1``
+#: is inert. Used by ``SurrogateRandomCV._pin_penalty_solver``.
+_SKLEARN_VERSION = _installed_sklearn_version()
+
+
 def check_scipy_solver_supports_constraints(solver, has_constraints, context="SurrogateSearch"):
     """Refuse a solver that would silently drop inequality constraints.
 
@@ -1491,6 +1522,55 @@ class SurrogateRandomCV(BaseSearchCV):
                 active.pop(name)
         return active
 
+    def _pin_penalty_solver(self, parameters):
+        """Give an ``l1_ratio`` candidate a solver that can honour it.
+
+        ``LogisticRegression`` defaults to ``solver="lbfgs"``, which raises for an
+        L1 penalty — ``Solver lbfgs supports only 'l2' or None penalties``. A
+        search space that carries ``l1_ratio`` but not ``solver`` therefore samples
+        a cell that cannot be evaluated at all, and every such trial is recorded
+        ``invalid`` before a single fold runs. The solver is pinned next to the
+        penalty instead of the cell being drawn and discarded.
+
+        Sampling ``solver="lbfgs"`` next to ``l1_ratio=1`` is repaired the same
+        way: no lbfgs fit can honour that penalty, so replacing it is the only
+        evaluation, not a preference override. Any other explicit solver (e.g.
+        ``saga``) is left alone. Call this *after* the forbidden check, so a
+        caller's contradictory rule still rejects the combination it names.
+
+        sklearn >= 1.8 derives the penalty from ``l1_ratio``; earlier releases only
+        let ``l1_ratio`` refine an ``elasticnet`` penalty, so there the penalty is
+        pinned too, otherwise ``l1_ratio=1.0`` would silently mean L2.
+        """
+        if not parameters:
+            return parameters
+        try:
+            known = self.estimator.get_params(deep=True)
+        except Exception:  # a non-sklearn estimator: nothing to pin
+            return parameters
+        active = dict(parameters)
+        for name, value in parameters.items():
+            if not name.endswith("l1_ratio"):
+                continue
+            try:
+                ratio = float(value)
+            except (TypeError, ValueError):
+                continue
+            if ratio < 1.0:
+                continue
+            prefix = name[: -len("l1_ratio")]
+            solver_key = prefix + "solver"
+            if solver_key in known and active.get(solver_key) in (None, "lbfgs"):
+                active[solver_key] = "liblinear"
+            penalty_key = prefix + "penalty"
+            if (
+                _SKLEARN_VERSION < (1, 8)
+                and penalty_key in known
+                and penalty_key not in parameters
+            ):
+                active[penalty_key] = "l1"
+        return active
+
     def _zero_feature_reason(self, parameters, X, y):
         """Return a reason when a candidate pipeline removes every feature."""
         import numpy as np
@@ -1811,6 +1891,7 @@ class SurrogateRandomCV(BaseSearchCV):
                 self.evaluation_history_.append(record)
                 _notify_trial(record)
                 return float("inf")
+            cand_params = self._pin_penalty_solver(cand_params)
             zero_feature_reason = self._zero_feature_reason(cand_params, X, y)
             if zero_feature_reason is not None:
                 record = {
@@ -2109,6 +2190,10 @@ class SurrogateRandomCV(BaseSearchCV):
                     if name in self.params_list
                 }
                 scr = best_trial["score"]
+            # A derived parameter (the solver pinned next to ``l1_ratio``) is not
+            # in ``params_list``, so re-derive it here: dropping it would refit the
+            # winning candidate with the default solver and raise.
+            best_params_ = self._pin_penalty_solver(best_params_)
             self.best_params_ = dict(best_params_)
             # best_estimator_score is the minimized loss; best_score_ follows the
             # scikit-learn convention (higher is better).
