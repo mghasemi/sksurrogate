@@ -512,9 +512,11 @@ Pausing, stopping and resuming
 
 Long searches checkpoint themselves (EOA writes ``<task>.eoa`` before every
 generation; the surrogate stage saves per iteration), so a run can be stopped
-and continued later. A job is never killed — Python threads cannot be — it is
-asked to return at its next candidate boundary, which keeps the checkpoint
-consistent.
+and continued later. By default a job runs on the API's thread pool and is not
+*killed* — Python threads cannot be — it is asked to return at its next
+candidate boundary, which keeps the checkpoint consistent. Jobs submitted with
+process isolation (below) can additionally be terminated at a wall-clock
+deadline; the checkpoint written so far is kept either way.
 
 ``POST /api/jobs/{job_id}/stop``
     Body ``{"mode": "pause" | "cancel"}`` (default ``pause``). Requires edit
@@ -528,8 +530,8 @@ consistent.
     only be cancelled).
 
 ``POST /api/jobs/{job_id}/resume``
-    Accepts ``failed``, ``paused`` and ``interrupted`` experiment and
-    pipeline-optimization jobs. It re-submits the saved request
+    Accepts ``failed``, ``paused``, ``interrupted`` and ``timed_out``
+    experiment and pipeline-optimization jobs. It re-submits the saved request
     (``resume.request``) against the original checkpoint
     (``resume.checkpoint_job_id``) with ``resume=True`` and returns the **new**
     job id; the original record is left untouched as history. Resume is refused
@@ -550,6 +552,55 @@ Job statuses beyond ``queued``/``running``/``completed``/``failed``:
 ``interrupted``
     The API process that owned the job exited before it finished. Written by
     start-up reconciliation and by the read endpoints.
+``timed_out``
+    The job hit its wall-clock deadline (see *Runtime budgets* below). The
+    checkpoint is kept on purpose, so a ``timed_out`` experiment or pipeline
+    optimization can be resumed with a larger budget.
+
+Runtime budgets
+---------------
+
+A single estimator fit can run for hours — an ``SVC`` with an RBF kernel on a
+large fold, a solver that never converges — and no Python-level hook can
+interrupt it. Two independent budgets bound that risk.
+
+**Search budget** (soft, honoured by the library). ``time_limit`` on
+``AML``/``SurrogateRandomCV``/``EOA`` is checked *between* evaluations
+(candidates for the surrogate search, generations for EOA). The run stops with
+``termination_reason`` = ``"time_limit"`` and keeps its best result and
+checkpoint. On the wire it is ``time_limit_s`` in
+``POST /api/experiments/{task}/run`` and
+``POST /api/experiments/{task}/optimize-pipeline``; ``None`` means unlimited.
+
+**Job deadline** (hard, enforced by the API). Only process-isolated jobs can be
+stopped mid-fit, so the deadline applies when
+``SKSURROGATE_JOB_ISOLATION=process``:
+
+``SKSURROGATE_JOB_ISOLATION``
+    ``thread`` (default) or ``process``. ``process`` runs each experiment /
+    pipeline-optimization job in a child process with its own process group;
+    ``api.isolation`` watches it and can terminate the group, which also reaps
+    the joblib/loky workers that child started.
+``SKSURROGATE_JOB_TIMEOUT_S``
+    Deadline for one job in seconds (default ``3600``; ``0`` disables it). A
+    request that sets ``time_limit_s`` overrides it with ``2 x time_limit_s`` —
+    the search stops itself at the limit, and the doubling covers the final
+    refit and bundle write.
+``SKSURROGATE_JOB_STOP_GRACE_S``
+    Seconds a job gets to reach a checkpoint after the deadline fires (default
+    ``20``) before the process group is killed.
+
+The order is always *checkpoint first, kill second*: at the deadline the child
+is asked to stop (``pause``), and only a child that is still alive after the
+grace period is terminated. Either way the record carries
+``timeout: {limit_s, hit_at, elapsed_s}``, ``elapsed_seconds`` and
+``isolation``, and the status is ``timed_out``.
+
+Isolation trades two things for that guarantee: the child re-imports the API
+and ``SKSurrogate`` (about a second of start-up) and does not inherit in-process
+monkeypatches, which is why the library default stays ``thread`` and the
+shipped deployment opts into ``process``. Logs, pause/cancel and the compute
+budget are restored inside the child, so the UI keeps tailing the same stream.
 
 Liveness is process-local
 -------------------------

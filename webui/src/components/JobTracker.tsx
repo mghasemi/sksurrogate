@@ -32,10 +32,11 @@ const TERMINAL_STATUSES: readonly JobStatus[] = [
   "paused",
   "cancelled",
   "interrupted",
+  "timed_out",
 ];
 
 /** Statuses a resume can start from (the API also requires a checkpoint). */
-const RESUMABLE_STATUSES: readonly JobStatus[] = ["paused", "interrupted", "failed"];
+const RESUMABLE_STATUSES: readonly JobStatus[] = ["paused", "interrupted", "failed", "timed_out"];
 
 /** A live job silent for longer than this is probably stuck. */
 const HEARTBEAT_STALE_SECONDS = 30;

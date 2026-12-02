@@ -143,6 +143,7 @@ export type JobStatus =
   | "paused"
   | "cancelled"
   | "interrupted"
+  | "timed_out"
   | "completed"
   | "failed";
 
@@ -175,6 +176,12 @@ export interface JobRecord {
   paused_at?: string | null;
   cancelled_at?: string | null;
   interrupted_at?: string | null;
+  /** Present when the job was stopped by its wall-clock budget. */
+  timeout?: { limit_s?: number | null; hit_at?: string; elapsed_s?: number } | null;
+  /** Set on process-isolated jobs: how long they may run before being killed. */
+  deadline_s?: number | null;
+  isolation?: "thread" | "process" | string;
+  elapsed_seconds?: number | null;
 }
 
 export interface MetricProvenance {
@@ -2566,6 +2573,10 @@ export interface RunExperimentRequest {
   backend?: "local" | "dask";
   /** Optional human name for the job and the produced bundle. */
   label?: string | null;
+  /** Wall-clock budget for the run in seconds: the search stops itself at this
+   *  limit and keeps its best result, and the job is terminated at twice the
+   *  limit. Empty/omitted means the server default. */
+  time_limit_s?: number | null;
 }
 
 export interface ExperimentTopPipeline {

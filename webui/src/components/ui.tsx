@@ -90,6 +90,7 @@ export function statusTone(status: string): "ok" | "warn" | "err" | "info" | "mu
     case "queued":
     case "candidate":
     case "paused":
+    case "timed_out":
       return "warn";
     case "failed":
     case "interrupted":

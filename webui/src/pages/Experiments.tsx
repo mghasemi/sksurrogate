@@ -164,6 +164,8 @@ export default function ExperimentsPage() {
   const [length, setLength] = useState(2);
   const [maxGeneration, setMaxGeneration] = useState(3);
   const [numParents, setNumParents] = useState(4);
+  /** Empty string means "use the server's default deadline". */
+  const [timeBudget, setTimeBudget] = useState<string>("");
   const [trainPartition, setTrainPartition] = useState("");
   const [scoring, setScoring] = useState("");
   const [backend, setBackend] = useState<"local" | "dask">("local");
@@ -434,6 +436,7 @@ export default function ExperimentsPage() {
         backend,
         strategy,
         label: experimentLabel.trim() || null,
+        time_limit_s: timeBudget.trim() ? Number(timeBudget) : null,
       };
       return { ...(await runExperiment(task, body)), taskName: task };
     },
@@ -739,6 +742,20 @@ export default function ExperimentsPage() {
           <div className="field">
             <label>Num parents</label>
             <input type="number" min={2} value={numParents} onChange={(e) => setNumParents(Number(e.target.value))} />
+          </div>
+          <div className="field">
+            <label>Time budget (s)</label>
+            <input
+              type="number"
+              min={1}
+              placeholder="server default"
+              value={timeBudget}
+              onChange={(e) => setTimeBudget(e.target.value)}
+            />
+            <span className="hint">
+              Wall-clock ceiling for the run: the search stops at this limit and keeps its best result; the job is
+              terminated at twice the limit. Blank uses the server default.
+            </span>
           </div>
           <div className="field">
             <label>Train partition</label>

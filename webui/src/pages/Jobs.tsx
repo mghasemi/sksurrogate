@@ -8,7 +8,7 @@ import { Card, ErrorNote, Loading, StatusBadge, Table } from "../components/ui";
 import { JobTracker } from "../components/JobTracker";
 
 const KINDS = ["sensitivity", "nested-cv", "experiment", "optimize_pipeline", "retraining", "project-synthesis"] as const;
-const STATUSES = ["queued", "running", "paused", "interrupted", "completed", "failed", "cancelled"] as const;
+const STATUSES = ["queued", "running", "paused", "timed_out", "interrupted", "completed", "failed", "cancelled"] as const;
 
 export default function JobsPage() {
   const qc = useQueryClient();
@@ -53,6 +53,7 @@ export default function JobsPage() {
       paused: all.filter((j) => j.status === "paused" || j.status === "interrupted").length,
       completed: all.filter((j) => j.status === "completed").length,
       failed: all.filter((j) => j.status === "failed").length,
+      timedOut: all.filter((j) => j.status === "timed_out").length,
     };
   }, [jobsQ.data]);
 
@@ -94,7 +95,7 @@ export default function JobsPage() {
           </div>
           <span className="muted" style={{ alignSelf: "flex-end", marginBottom: 8 }}>
             {counts.running} active · {counts.paused} paused/interrupted · {counts.completed} completed ·{" "}
-            {counts.failed} failed
+            {counts.failed} failed{counts.timedOut ? ` · ${counts.timedOut} timed out` : ""}
           </span>
         </div>
       </Card>
