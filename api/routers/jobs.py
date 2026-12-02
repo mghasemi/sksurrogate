@@ -170,7 +170,10 @@ def resume_job(job_id: str):
     if record.get("kind") not in RESUMABLE_KINDS or record.get("status") not in RESUMABLE_STATUSES:
         raise HTTPException(
             status_code=409,
-            detail="Only failed, paused or interrupted experiment / pipeline jobs can be resumed",
+            detail=(
+                "Only failed, paused, interrupted or timed out experiment / pipeline jobs "
+                "can be resumed"
+            ),
         )
     resume = record.get("resume")
     if not isinstance(resume, dict) or not isinstance(resume.get("request"), dict):
