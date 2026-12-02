@@ -395,6 +395,14 @@ class SurrogateSearch(object):
         # init data storing protocol
         self.TaskName = kwargs.pop("task_name", None)
         self.checkpoint_dir = kwargs.pop("checkpoint_dir", None)
+        #: Optional ``Callable[[], list[dict]]`` supplying the owning search's trial
+        #: records (``evaluation_history_``). The surrogate needs only ``evaluated``
+        #: points to warm-start, but a resumed search also has to report the scores
+        #: it already paid for, and those live in the caller.
+        self.history_source = kwargs.pop("history_source", None)
+        #: Trial records recovered from the checkpoint by :meth:`__load`, adopted by
+        #: the owning search once it has initialised its own state.
+        self.restored_history = []
         #: ``"degrade"`` (default) records a surrogate failure, falls back to
         #: exploration for that round and keeps going; ``"raise"`` restores the
         #: pre-0.6 behaviour of aborting the search on the first failure.
@@ -508,6 +516,11 @@ class SurrogateSearch(object):
             current=self.current,
             current_val=self.current_val,
             sampling_sources=self.sampling_sources_,
+            # Trial records (params, score, status, timings). Without them a resumed
+            # search knows where the surrogate has been but not what score the best
+            # trial earned, so ``best_score_`` fell back to -inf and nothing was
+            # refit — a resume that silently returns a placeholder.
+            history=self.__history_snapshot(),
         )
         directory = os.path.dirname(os.path.abspath(path))
         os.makedirs(directory, exist_ok=True)
@@ -524,6 +537,22 @@ class SurrogateSearch(object):
             except OSError:
                 pass
             raise
+
+    def __history_snapshot(self):
+        """Trial records of the owning search, or ``None`` for a bare optimizer.
+
+        A ``SurrogateSearch`` driven directly has no trial records of its own, so
+        the checkpoint keeps the previous schema (the key is simply absent). When
+        an owner supplies ``history_source`` its records are copied defensively:
+        the checkpoint is written mid-round, and a record mutated afterwards must
+        not change a file that is supposed to describe the past.
+        """
+        if self.history_source is None:
+            return None
+        try:
+            return [dict(item) for item in self.history_source()]
+        except Exception:  # pragma: no cover - diagnostics must never cost a checkpoint
+            return None
 
     def __load(self):
         """
@@ -573,6 +602,15 @@ class SurrogateSearch(object):
             self.sampling_sources_ = list(restored_sources)
         else:
             self.sampling_sources_ = []
+        # Trial records are only meaningful when this run continues the previous one,
+        # and only if they describe exactly the restored points: a partly compatible
+        # checkpoint (dimension filter above) would otherwise report trials the
+        # surrogate never scored.
+        restored_history = restored_data.get("history")
+        history = []
+        if self.Continue and isinstance(restored_history, list):
+            history = [dict(item) for item in restored_history if isinstance(item, dict)]
+        self.restored_history = history if len(history) == len(self.evaluated) else []
 
     def __round_optim(self, obj, x0, cns):
         """
@@ -1972,7 +2010,26 @@ class SurrogateRandomCV(BaseSearchCV):
             memory_limit=self.memory_limit,
             prune_threshold=self.prune_threshold,
             min_partial_folds=self.min_partial_folds,
+            # The optimizer checkpoints itself; handing it this search's trial
+            # records is what lets a resume report the scores it already paid for.
+            history_source=lambda: self.evaluation_history_,
         )
+        # A resumed search must restore the trial records *after* this object has
+        # initialised its own state, because the optimizer is constructed by
+        # ``super().__init__`` before ``evaluation_history_`` exists.
+        restored_history = list(getattr(self.OPTIM, "restored_history", []) or [])
+        if restored_history:
+            self.evaluation_history_ = restored_history
+        elif self.Continue and self.OPTIM.evaluated:
+            # An older checkpoint carries no records, so their scores are genuinely
+            # unknown. Say so instead of reporting -inf as if the trials had failed.
+            emit(
+                logging.WARNING,
+                "Resumed from a checkpoint that carries no trial history (%d restored "
+                "point(s)); their scores are unknown, so this search reports no best "
+                "score and refits nothing. Re-run without continue_ to score them."
+                % len(self.OPTIM.evaluated),
+            )
         self.surrogate_info_ = self.OPTIM.surrogate_info_
         # A surface that cannot fire inside the budget is a documented, reported state
         # (it is a legitimate random-search ablation), not something to infer silently.

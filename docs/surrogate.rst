@@ -411,6 +411,15 @@ Use ``continue_`` to resume from a previous search checkpoint. The legacy
 conflicts with ``continue_``, construction raises ``ValueError``. No removal
 release is scheduled for the legacy spelling.
 
+The checkpoint records both the surrogate's sample points and the trial records
+(parameters, score, status, timings), so a resumed search reports the best trial
+it already paid for: ``best_score_``, ``best_params_``, ``cv_results_`` and the
+refit estimator all carry over, and new trials continue the numbering instead of
+restarting it. A checkpoint written before trial records were stored carries only
+the sample points; resuming it logs a warning and reports no best score rather
+than presenting ``-inf`` as if every trial had failed — re-run without
+``continue_`` to score those points again.
+
 Search-space and pipeline safeguards include:
 
 * conditional parameters, which are omitted when their activation rule does not match;
