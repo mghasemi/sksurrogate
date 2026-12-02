@@ -366,7 +366,12 @@ Because the result is a bundle, evaluation needs no ensemble-specific route:
 * **Learning curves** and **diagnostic curves** (ROC, calibration, gain, lift) take the
   ensemble's ``model_version`` like any other version — ``GET
   /api/evaluation/{task}/learning-curves?model_versions=...`` and ``GET
-  /api/evaluation/{task}/{version}/curves``.
+  /api/evaluation/{task}/{version}/curves``. Diagnostic curves are scored on a
+  registered ``validation``/``test`` partition when one has both classes, and
+  otherwise on a clone refit inside the training partition, so the plotted AUC is
+  always held out; ``evaluation_protocol`` carries the bundle's own in-sample AUC
+  beside it because a combination fitted on the whole partition scores ~1.0 on a
+  slice of that same partition.
 * **Nested CV** (``POST /api/evaluation/{task}/nested-cv``) is the estimate that accounts
   for member selection, since each outer fold re-selects nothing but does re-fit the
   combination from scratch.

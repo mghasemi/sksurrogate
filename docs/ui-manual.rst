@@ -834,6 +834,17 @@ probabilities (soft voting or stacking gives probability curves instead). A
 model with no per-row score at all is listed as skipped with the reason rather
 than failing the request.
 
+Diagnostic curves are scored on rows the bundle was not fitted on. When a
+``validation`` or ``test`` partition is registered and contains both classes, the
+curves are computed on it unchanged; otherwise the page refits a clone of the
+bundle on the first three quarters of the training partition and scores it on the
+rest, and says so under the card title together with the fit time. The card also
+reports the AUC the bundle itself reaches on its own training rows, because
+scoring a bundle on a slice of the partition it was fitted on reports a
+worthless 1.0 -- the gap between the two numbers is the leakage, not a score.
+A single-class holdout cannot carry an ROC curve, so it is named in the protocol
+as unusable instead of silently producing a flat line.
+
 .. figure:: images/ui-evaluation.png
    :alt: Evaluation page for comparing bundles and running nested cross-validation
    :width: 100%

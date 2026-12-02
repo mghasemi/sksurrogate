@@ -220,8 +220,14 @@ class TestPhase1Endpoints(unittest.TestCase):
         self.assertEqual(payload["errors"], [])
         self.assertEqual(payload["evaluation_protocol"]["pool_partition"], "train")
         self.assertEqual(payload["evaluation_protocol"]["pool_fingerprint"], self._train_fingerprint)
-        self.assertFalse(payload["evaluation_protocol"]["model_refit"])
-        self.assertIn("may overlap", payload["evaluation_protocol"]["note"])
+        # The registered ``validation`` partition is one class only, so it cannot
+        # carry an ROC curve: the endpoint refits a clone on 75% of ``train``
+        # instead of scoring the bundle on rows it was fitted on.
+        self.assertTrue(payload["evaluation_protocol"]["model_refit"])
+        self.assertEqual(payload["evaluation_protocol"]["holdout_partition"], None)
+        self.assertEqual(payload["evaluation_protocol"]["unusable_partitions"], ["validation"])
+        self.assertIn("single class", payload["evaluation_protocol"]["note"])
+        self.assertIsNotNone(payload["evaluation_protocol"]["holdout_auc"])
 
         roc = payload["roc"]
         self.assertGreaterEqual(roc["auc"], 0.0)

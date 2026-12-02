@@ -2492,15 +2492,23 @@ export interface BundleCurvesResponse {
   };
   /** Per-curve failures (e.g. gain/lift on a multi-class target) — not fatal. */
   errors: Array<{ curve: string; detail: string }>;
-  /** How the scores behind the curves were obtained. */
+  /** How the scores behind the curves were obtained, and on which rows. */
   evaluation_protocol?: {
     pool_partition?: string;
     pool_fingerprint?: string | null;
-    test_fraction?: number;
+    /** Registered holdout the curves were scored on (`validation`/`test`), if any. */
+    holdout_partition?: string | null;
+    test_fraction?: number | null;
     random_state?: number;
     /** `predict_proba`, `decision_function` (min-max normalized) or `vote_fraction`. */
     score_source?: string | null;
+    /** True when no holdout partition exists and a clone was refit on 75% of the pool. */
     model_refit?: boolean;
+    refit_seconds?: number | null;
+    /** The bundle scored on its own training rows — the leaked number, for the gap. */
+    in_sample_auc?: number | null;
+    /** The AUC of the plotted curve: held-out rows only. */
+    holdout_auc?: number | null;
     note?: string;
   };
 }

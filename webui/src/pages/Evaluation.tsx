@@ -336,13 +336,46 @@ function CurvesCard({ task, bundles, labelOf }: { task: string; bundles: BundleS
    */
   const chance = [{ x: 0, y: 0 }, { x: 1, y: 1 }] as const;
 
+  /**
+   * Where the curves were scored. A registered holdout is used as-is; otherwise a
+   * clone is refit on the first 75% of the pool partition and scored on the rest,
+   * so the plotted AUC is never the bundle's in-sample score.
+   */
+  const protocol = data?.evaluation_protocol;
+  const holdoutAuc = protocol?.holdout_auc ?? data?.roc?.auc ?? null;
+  const inSampleAuc = protocol?.in_sample_auc ?? null;
+  const aucGap = holdoutAuc != null && inSampleAuc != null ? inSampleAuc - holdoutAuc : null;
+  const scoredOn = protocol?.model_refit
+    ? `a refit on 75% of “${protocol.pool_partition}”, scored on the held-out 25%${
+        protocol.refit_seconds != null ? ` (fit ${protocol.refit_seconds.toFixed(1)} s)` : ""
+      }`
+    : protocol?.holdout_partition
+      ? `the registered “${protocol.holdout_partition}” partition`
+      : null;
+
   return (
-    <Card title="Diagnostic curves" sub="Computed server-side on the bundle's cached 75/25 split — classification bundles only.">
+    <Card
+      title="Diagnostic curves"
+      sub="Scored on rows the bundle was not fitted on — classification bundles only."
+    >
       <div className="row">
         <BundlePicker bundles={bundles} value={modelVersion} onChange={setModelVersion} labelOf={labelOf} />
         <NumberField label="Calibration bins" value={bins} onChange={setBins} min={2} max={50} />
       </div>
 
+      {scoredOn && (
+        <p className="muted" style={{ margin: "4px 0 8px" }}>
+          {data?.n_test_samples != null ? `${data.n_test_samples} evaluation rows: ` : ""}
+          {scoredOn}.
+          {aucGap != null && aucGap > 0.005 && (
+            <>
+              {" "}
+              The bundle scores {fmtNum(inSampleAuc)} AUC on its own training rows — that in-sample
+              figure is not held-out performance.
+            </>
+          )}
+        </p>
+      )}
       {data?.evaluation_protocol?.score_source === "vote_fraction" && (
         <p className="muted">
           This bundle is a hard-voting ensemble, so every curve is drawn from the members&apos; vote
@@ -375,7 +408,15 @@ function CurvesCard({ task, bundles, labelOf }: { task: string; bundles: BundleS
         <>
           {tab === "roc" && data.roc && (
             <>
-              <h4 className="hm-title">ROC curve — AUC = {fmtNum(data.roc.auc)}</h4>
+              <h4 className="hm-title">
+                ROC curve — AUC = {fmtNum(holdoutAuc)}
+                {aucGap != null && aucGap > 0.005 && (
+                  <span className="muted">
+                    {" "}
+                    (held-out; in-sample {fmtNum(inSampleAuc)}, gap {aucGap.toFixed(3)})
+                  </span>
+                )}
+              </h4>
               <div style={{ height: 300 }}>
                 <ResponsiveContainer width="100%" height="100%">
                   <LineChart data={rocRows} margin={{ top: 8, right: 16, bottom: 4, left: 0 }}>
