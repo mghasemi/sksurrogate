@@ -551,7 +551,11 @@ has two sub-tabs:
   rows list the ``[parameter, value]`` pairs the search must avoid (**Add
   forbidden rule** adds one), and the **Stacking (out-of-fold StackingEstimator
   wrappers)** checkbox inserts the stacking directive — a configuration
-  directive, not a pipeline step. A summary line counts components, free
+  directive, not a pipeline step. Stacking is **off unless the directive says
+  otherwise**: a search space without it fits every pipeline step independently.
+  Tick the box to wrap intermediate estimators in out-of-fold res/probs/decision
+  features; the hint under it prints the multiplier (``1 + cv × enabled kinds``,
+  up to 16× a plain fit per stacked step). A summary line counts components, free
   parameters and pins; the maximum number of components per generated pipeline
   is set in Run settings → Max pipeline length. If the underlying JSON has
   errors, the Visual tab says so and points to the Raw tab.
@@ -646,8 +650,11 @@ The API builds an ``SKSurrogate.aml.AML`` search and uses
 ``SKSurrogate.eoa.EOA`` for evolutionary optimization; the surrogate path can
 also use ``SurrogateRandomCV``. The optional ``stacking`` directive configures
 ``StackingEstimator`` wrappers that generate out-of-fold intermediate
-features. Conditional parameters and forbidden combinations constrain
-incompatible choices.
+features; without it the control plane fits the steps independently (an empty
+directive means the same as an absent one, and a directive that names only
+``cv`` does not switch the feature kinds on). Direct ``AML`` callers keep the
+library's own constructor defaults. Conditional parameters and forbidden
+combinations constrain incompatible choices.
 
 A running search can be **paused** (checkpoint kept) or **stopped** — both from
 the job card on this page, from **Jobs**, or from the tracker that follows the

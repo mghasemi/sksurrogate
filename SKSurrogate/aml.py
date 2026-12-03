@@ -38,6 +38,16 @@ def _supports(estimator, method):
     return True
 
 
+def _stacking_kinds(options):
+    """Whether ``options`` ask for any out-of-fold feature at all.
+
+    When every kind is false the ``StackingEstimator`` wrapper degenerates to
+    ``transform(X) == X``; the caller skips it rather than paying a fit whose
+    output nothing consumes.
+    """
+    return any(bool(options.get(name)) for name in ("probs", "decision", "res"))
+
+
 class StackingEstimator(BaseEstimator, TransformerMixin):
     """
     Meta-transformer for adding predictions and/or class probabilities as synthetic feature(s).
@@ -70,12 +80,22 @@ class StackingEstimator(BaseEstimator, TransformerMixin):
         """
         Fit the StackingEstimator meta-transformer.
 
+        With ``res``/``probs``/``decision`` all false there is no synthetic
+        feature to produce, so :meth:`transform` returns ``X`` unchanged and the
+        wrapped estimator's predictions are never consulted. In that case the
+        estimator is **not** fitted at all: fitting it would be a wasted model fit
+        inside every outer fold for output nothing consumes. The step stays in the
+        pipeline (a plain estimator cannot be an intermediate step) and is a
+        pass-through.
+
         :param X: array-like of shape (n_samples, n_features). The training input samples.
         :param y: array-like, shape (n_samples,). The target values (integers that correspond to classes
             in classification, real numbers in regression).
         :param fit_params: Other estimator-specific parameters.
         :return: self, object. Returns a copy of the estimator
         """
+        if not _stacking_kinds({"probs": self.probs, "decision": self.decision, "res": self.res}):
+            return self
         self.estimator.fit(X, y, **fit_params)
         return self
 
@@ -1516,6 +1536,11 @@ class AML(BaseEstimator):
                     self.config_types[est] in ["regressor", "classifier"]
                     and ent_idx < n - 1
             ):
+                # Always a StackingEstimator: a plain estimator cannot be a
+                # non-final pipeline step (no ``transform``). With every kind off
+                # the wrapper is a pass-through that does not fit its estimator —
+                # see ``StackingEstimator.fit`` — so "stacking off" costs nothing
+                # while the step keeps its ``estimator__`` parameter prefix.
                 mdl = self._new_estimator(clss)
                 steps.append(
                     (

@@ -71,6 +71,11 @@ export default function SearchSpaceEditor(props: SearchSpaceEditorProps) {
     onChange({ ...model, forbidden: model.forbidden ? [...model.forbidden, row] : [row] });
   };
 
+  /** The directive is opaque JSON in the search-space model; read it defensively. */
+  const stackingDirective = model.stacking as
+    | { cv?: number; probs?: boolean; decision?: boolean; res?: boolean }
+    | null;
+
   const toggleStacking = () => {
     if (model.stacking != null) onChange({ ...model, stacking: null });
     else onChange({ ...model, stacking: { ...STACKING_COMPONENT.stacking } });
@@ -246,7 +251,26 @@ export default function SearchSpaceEditor(props: SearchSpaceEditorProps) {
             <input type="checkbox" checked={model.stacking != null} onChange={toggleStacking} /> Stacking (out-of-fold
             StackingEstimator wrappers)
           </label>
-          <div className="hint">A directive, not a pipeline step — configures the automatic stacking wrappers.</div>
+          <div className="hint">
+            {stackingDirective != null ? (
+              <>
+                On: every intermediate estimator is wrapped in a StackingEstimator, so each such step costs up to{" "}
+                {1 +
+                  Number(stackingDirective.cv ?? 5) *
+                    ["probs", "decision", "res"].filter(
+                      (k) => stackingDirective[k as "probs" | "decision" | "res"] === true,
+                    ).length}
+                × a plain fit. Turn it off for expensive estimators.
+              </>
+            ) : (
+              <>
+                Off: pipeline steps are fitted independently — no out-of-fold res/probs/decision features. A missing
+                directive means no stacking, so leaving this unticked is the cheap, reproducible choice.
+              </>
+            )}{" "}
+            The directive is stored with the run, not as a pipeline step (maximum pipeline length is set in Run
+            settings).
+          </div>
         </div>
 
         <div className="ss-summary hint ss-empty">

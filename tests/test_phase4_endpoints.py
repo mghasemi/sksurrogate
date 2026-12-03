@@ -33,6 +33,8 @@ from api.routers.experiments import (
 )
 from api.training import build_conditional_map, build_forbidden_rules, extract_stacking
 
+
+
 #: Small binary-classification dataset shipped with the repo (1600 rows, 21 columns).
 GALAXY3_PATH = (
     Path(__file__).resolve().parents[1]
@@ -128,7 +130,12 @@ class TestPhase4PureHelpers(unittest.TestCase):
         }
         remaining, kwargs = extract_stacking(config)
         self.assertNotIn("stacking", remaining)
-        self.assertEqual(kwargs, {"stack_res": False, "stack_cv": 3})
+        # Kinds the directive does not name stay off: naming only ``cv`` must not
+        # switch probability/decision features on behind the caller's back.
+        self.assertEqual(
+            kwargs,
+            {"stack_res": False, "stack_probs": False, "stack_decision": False, "stack_cv": 3},
+        )
 
     def test_extract_stacking_validates_values(self):
         with self.assertRaises(HTTPException) as ctx:
@@ -139,11 +146,17 @@ class TestPhase4PureHelpers(unittest.TestCase):
             extract_stacking({"stacking": {"res": "yes"}})
         self.assertEqual(ctx.exception.status_code, 400)
 
-    def test_extract_stacking_without_directive_is_a_noop(self):
+    def test_extract_stacking_without_directive_turns_stacking_off(self):
+        # The control plane is opt-in: "no directive" and "all kinds false" are the
+        # same run, so an unticked checkbox cannot leave AML's defaults on.
         config = {"sklearn.linear_model.LogisticRegression": {}}
         remaining, kwargs = extract_stacking(config)
         self.assertEqual(remaining, config)
-        self.assertEqual(kwargs, {})
+        self.assertEqual(
+            kwargs,
+            {"stack_res": False, "stack_probs": False, "stack_decision": False},
+        )
+        self.assertEqual(extract_stacking(None)[1], kwargs)
 
 
 class TestPhase4Endpoints(unittest.TestCase):
@@ -412,6 +425,35 @@ class TestPhase4Endpoints(unittest.TestCase):
         with self.assertRaises(HTTPException) as ctx:
             experiments_router.run_experiment(TASK, body)
         self.assertEqual(ctx.exception.status_code, 400)
+
+    def test_run_experiment_without_a_directive_does_not_stack(self):
+        """The unticked checkbox must not leave AML's stacking defaults on.
+
+        ``AML`` defaults ``stack_res``/``stack_probs``/``stack_decision`` to True,
+        so before this the control plane silently paid ``1 + cv × 3`` fits for
+        every intermediate step. The recorded experiment event is the contract:
+        all three kinds false. (Whether that keeps the run silent is asserted
+        without a search in ``tests/test_stacking_cost.py``.)
+        """
+        body = RunExperimentRequest(
+            config={
+                name: {p: ParamSpec(**spec) for p, spec in params.items()}
+                for name, params in TWO_STEP_CONFIG.items()
+            },
+            length=2,
+            max_generations=1,
+            num_parents=1,
+        )
+        record = _wait_for_job(experiments_router.run_experiment(TASK, body)["job_id"])
+        self.assertEqual(record["status"], "completed", record["error"])
+
+        from SKSurrogate import load_bundle
+
+        bundle = load_bundle(Path(record["result"]["bundle_path"]))
+        event = [e for e in bundle.audit_events if e["event_type"] == "experiment"][-1]
+        stacking = event["details"]["stacking"]
+        for kind in ("stack_res", "stack_probs", "stack_decision"):
+            self.assertIs(stacking[kind], False, stacking)
 
     def test_run_experiment_honours_stacking_directive(self):
         config = {

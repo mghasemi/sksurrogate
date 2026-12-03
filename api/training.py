@@ -1219,6 +1219,19 @@ _STACKING_FIELDS = {
     "n_jobs": "stack_n_jobs",
 }
 
+#: What a search space *without* a ``stacking`` directive means here: no
+#: out-of-fold features at all.
+#:
+#: ``AML.__init__`` defaults ``stack_res``/``stack_probs``/``stack_decision`` to
+#: ``True``, so a bare ``AML(config=...)`` pays ``1 + cv × kinds`` fits for every
+#: intermediate step. That default is right for a library caller who chose it, but
+#: a control-plane run is different: the Experiments page exposes stacking as one
+#: checkbox in the Advanced tab, and a cleared checkbox cannot mean "the library's
+#: defaults are quietly on". A run that wants out-of-fold features says so in its
+#: search space, and the directive is recorded with the bundle so the run stays
+#: reproducible. Direct ``AML(...)``/CLI callers are unaffected.
+STACKING_DEFAULT = {"res": False, "probs": False, "decision": False}
+
 
 def extract_stacking(config):
     """Split an optional ``"stacking"`` directive out of a search-space config.
@@ -1228,13 +1241,21 @@ def extract_stacking(config):
     (``stack_res``/``stack_probs``/``stack_decision``/``stack_cv``/``stack_n_jobs``).
     Stacking is applied to intermediate estimators only; the directive therefore
     never becomes a pipeline step and is removed from the search space.
+
+    An absent (or ``None``) directive turns stacking **off** — see
+    :data:`STACKING_DEFAULT` — so an unticked checkbox in the UI and an explicit
+    ``{"probs": false, "decision": false, "res": false}`` mean the same thing.
     """
     if not isinstance(config, dict) or STACKING_KEY not in config:
-        return config, {}
+        return config, {_STACKING_FIELDS[field]: value for field, value in STACKING_DEFAULT.items()}
     directive = config.get(STACKING_KEY) or {}
     if not isinstance(directive, dict):
         raise bad_request("The 'stacking' directive must be an object of res/probs/decision/cv/n_jobs")
-    kwargs = {}
+    # Start from "off" and let the directive override: a directive that names only
+    # ``cv`` must not silently switch three feature kinds on.
+    kwargs: dict[str, Any] = {
+        _STACKING_FIELDS[field]: value for field, value in STACKING_DEFAULT.items()
+    }
     for field, target in _STACKING_FIELDS.items():
         if field not in directive or directive[field] is None:
             continue

@@ -617,6 +617,18 @@ checkpoint. On the wire it is ``time_limit_s`` in
 ``POST /api/experiments/{task}/run`` and
 ``POST /api/experiments/{task}/optimize-pipeline``; ``None`` means unlimited.
 
+**Stacking is opt-in here.** ``AML`` itself defaults
+``stack_res``/``stack_probs``/``stack_decision`` to ``True``, which makes every
+intermediate pipeline step pay ``1 + cv × kinds`` fits (16× with the defaults).
+The control plane does not inherit that: a search space without a ``stacking``
+directive — or with one that enables no kind — runs with stacking off, so the
+Experiments page's unticked **Stacking** box and an explicit
+``{"probs": false, "decision": false, "res": false}`` describe the same run. An
+enabled directive is recorded with the bundle's experiment audit event, which is
+what makes the run reproducible; a directive that names only ``cv`` leaves the
+three feature kinds off rather than switching them on implicitly. Direct
+``AML``/CLI callers keep the library defaults.
+
 **Job deadline** (hard, enforced by the API). Only process-isolated jobs can be
 stopped mid-fit, so the deadline applies when
 ``SKSURROGATE_JOB_ISOLATION=process``:
