@@ -21,7 +21,7 @@ in the release named in the highlights.
 
    * - ``0.9.0``
      - unreleased
-     - Foundation-model extras: opt-in TabICLv2 rows with honest caps. ``[tabicl]`` is a standalone extra (pulls torch, kept out of ``[estimators]``/``[all]``); TabPFN-2.5+/3.x and Google TabFM stay user-installed because their default weights are non-commercial
+     - Foundation-model extras: opt-in TabICLv2 rows with honest caps. ``[tabicl]`` is a standalone extra (pulls torch, kept out of ``[estimators]``/``[all]``); TabPFN-2.5+/3.x and Google TabFM stay user-installed because their default weights are non-commercial. Also: per-fit timeouts and process-isolated job control, the optional feature-engine/scikit-lego packs, the Ensembles page layout fix, and text columns that stay servable across the pandas 2 → 3 dtype rename
 
    * - ``0.8.2``
      - 2026-11-27

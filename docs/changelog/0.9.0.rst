@@ -151,6 +151,38 @@ Job control and timeouts
   custom search space does not. This is the cheap preventive half of the same
   failure (10,000 rows, unscaled features, ``gamma="scale"``).
 
+Web UI
+~~~~~~
+
+* **Fixed:** every toggle on the Ensembles page rendered as a full-width white
+  slab — ``683 × 33`` px for **Register as candidate**, and 217–439 px wide for
+  the three refinement toggles — because the global form style sizes every
+  ``input`` to 100 % width and the page wrapped its checkboxes in a ``.field``
+  label. A checkbox/radio reset now keeps the intrinsic box in any placement, so
+  the same latent bug on Retraining's ``due = true`` toggle is gone too.
+* **Changed:** **Register as candidate** sits beside **Fit ensemble**, the run it
+  describes, instead of trailing the form grid; and the three **Refinements**
+  stages are separate blocks — toggle, the settings it governs beneath it, dimmed
+  while off — instead of a column of toggles opposite a right-aligned row of
+  controls. Unticking a stage keeps its settings visible but disabled.
+* **Docs:** the UI manual's Ensembles figures are recaptured for that layout —
+  one for the form, one for the stored-ensemble table and the comparison
+  **Details** opens.
+
+Serving across pandas versions
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+* **Fixed:** a bundle records each column's dtype as ``str(series.dtype)`` and
+  validates served rows against that token. pandas 3.0 renamed the default text
+  dtype's spelling from ``object``/``string`` to ``str``, so a bundle fitted under
+  pandas 2 refused every text column when served under pandas 3 (``column
+  'surname' has dtype 'str'; expected 'object'``), and the reverse. The three
+  spellings are now one class (``SKSurrogate.dtypes``), used by batch serving,
+  dataset compatibility checks and drift detection; every other dtype stays
+  strict — ``int64`` against a nullable ``Int64`` or a ``float64`` column is still
+  an error, because it describes a different estimator input. Caught by CI's
+  *current deps* job on pandas 3.1.2, where the raw-frame serving test failed.
+
 Not bundled
 ~~~~~~~~~~~
 
