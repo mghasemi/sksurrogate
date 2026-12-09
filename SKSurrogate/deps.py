@@ -71,10 +71,11 @@ _INSTALL_HINT = 'pip install "sksurrogate[{extra}]"'
 
 #: Extras that ``pip install "sksurrogate[all]"`` actually provides. The
 #: all-tier in ``setup.py`` deliberately leaves out the heavy torch-dependent
-#: extras (``automl``, ``tabicl``), the developer extras (``test``, ``mcp``)
-#: and ``forecasting``, so naming ``[all]`` as a remedy for those would be
-#: wrong advice. Kept honest by ``tests/test_optional_deps.py`` (parity test),
-#: so a setup.py edit cannot drift silently.
+#: extras (``automl``, ``tabicl``), the developer extra (``test``), the
+#: agent-server extra (``mcp``) and ``forecasting``, so naming ``[all]`` as a
+#: remedy for those would be wrong advice. Kept honest by
+#: ``tests/test_optional_deps.py`` (parity test), so a setup.py edit cannot
+#: drift silently.
 _EXTRAS_IN_ALL: frozenset[str] = frozenset(
     {
         "lightgbm",

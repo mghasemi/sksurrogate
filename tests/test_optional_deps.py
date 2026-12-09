@@ -102,22 +102,11 @@ def _setup_list(node, assigned):
     raise ValueError(ast.dump(node))
 
 
-def test_all_hint_is_limited_to_extras_the_all_tier_installs():
-    """``sksurrogate[all]`` must never be offered for an extra the tier omits.
-
-    The all-tier deliberately leaves out the heavy torch extras (automl,
-    tabicl) and the developer extras, so the missing-dependency message may
-    advertise it only where it is an actual remedy. Parsed from ``setup.py``
-    so the two cannot drift apart silently.
-    """
+def _setup_extras(root):
+    """Parse ``setup.py``'s extras_require into ``{extra: {package, ...}}``."""
     import ast
-    import pathlib
 
-    from SKSurrogate.deps import _EXTRAS_IN_ALL
-
-    setup_py = pathlib.Path(__file__).resolve().parents[1] / "setup.py"
-    tree = ast.parse(setup_py.read_text(encoding="utf-8"))
-
+    tree = ast.parse((root / "setup.py").read_text(encoding="utf-8"))
     assigned: dict[str, set[str]] = {}
     for node in tree.body:
         if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
@@ -125,7 +114,6 @@ def test_all_hint_is_limited_to_extras_the_all_tier_installs():
                 assigned[node.targets[0].id] = _setup_list(node.value, assigned)
             except ValueError:
                 continue
-
     extras: dict[str, set[str]] = {}
     for node in ast.walk(tree):
         if not isinstance(node, ast.Call):
@@ -135,7 +123,22 @@ def test_all_hint_is_limited_to_extras_the_all_tier_installs():
                 for key, value in zip(kw.value.keys, kw.value.values):
                     if isinstance(key, ast.Constant) and isinstance(key.value, str):
                         extras[key.value] = _setup_list(value, assigned)
+    return extras
 
+
+def test_all_hint_is_limited_to_extras_the_all_tier_installs():
+    """``sksurrogate[all]`` must never be offered for an extra the tier omits.
+
+    The all-tier deliberately leaves out the heavy torch extras (automl,
+    tabicl) and the developer extras, so the missing-dependency message may
+    advertise it only where it is an actual remedy. Parsed from ``setup.py``
+    so the two cannot drift apart silently.
+    """
+    import pathlib
+
+    from SKSurrogate.deps import _EXTRAS_IN_ALL
+
+    extras = _setup_extras(pathlib.Path(__file__).resolve().parents[1])
     all_packages = extras["all"]
     covered = {
         name
@@ -143,6 +146,35 @@ def test_all_hint_is_limited_to_extras_the_all_tier_installs():
         if name != "all" and packages and packages <= all_packages
     }
     assert covered == set(_EXTRAS_IN_ALL)
+
+
+def test_dev_requirements_stay_torch_free():
+    """``requirements-extras.txt`` is installed by CI and the Docker image.
+
+    It is pulled in by ``requirements.txt`` (Dockerfile and CI both run
+    ``pip install -r``), so listing a torch-dependent extra there would put
+    multi-GB wheels into every image and every CI run — exactly what the
+    standalone ``[tabicl]``/``[automl]`` extras exist to avoid. The file's
+    own comment promises this; the test keeps the promise enforceable.
+    """
+    import pathlib
+    import re
+
+    root = pathlib.Path(__file__).resolve().parents[1]
+    extras = _setup_extras(root)
+
+    def package_names(specs):
+        return {re.split(r"[<>=!~ ;\[]", spec.strip())[0].lower() for spec in specs if spec.strip()}
+
+    torch_packages = package_names(extras["tabicl"] | extras["automl"])
+    dev_packages = set()
+    for line in (root / "requirements-extras.txt").read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if line and not line.startswith("#"):
+            dev_packages.add(re.split(r"[<>=!~ ;\[]", line)[0].lower())
+
+    leaked = sorted(torch_packages & dev_packages)
+    assert not leaked, f"{leaked} pulls torch into the CI/Docker dev manifest"
 
 
 def test_is_available_true_for_core_module():

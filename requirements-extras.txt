@@ -11,7 +11,12 @@
 #   eli5, skrebate                  -> [explain]
 #   imbalanced-learn                -> [imbalance]
 #   matplotlib                      -> [plots]
-#   tabicl                          -> [tabicl]  (standalone: pulls torch, not in [estimators]/[all])
+#
+# Deliberately absent: tabicl (the [tabicl] extra) and autogluon/flaml
+# ([automl]). Both pull torch, and this file is installed by CI and the
+# Docker image through requirements.txt — listing them here would put
+# multi-GB torch wheels into every image and every CI run. Install those
+# extras per environment instead.
 lightgbm>=4.6
 xgboost>=2.1
 rgf-python>=3.12.0
@@ -21,4 +26,3 @@ eli5
 skrebate
 imbalanced-learn
 matplotlib
-tabicl>=2.2.1
