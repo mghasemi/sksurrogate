@@ -610,6 +610,17 @@ def test_components_endpoint_shape(client):
             assert spec["type"] in ("real", "integer", "categorical")
 
 
+def test_catalog_row_total_is_pinned(client):
+    """The catalog's size is a pin, not a coincidence.
+
+    29 core rows + 15 feature-engine numeric transformers + 10 encoders/imputers
+    + 14 scikit-lego rows. Adding a row means updating this number *and* the
+    per-library lists above, so a dropped row cannot pass silently.
+    """
+    rows = client.get("/api/experiments/components").json()["components"]
+    assert len(rows) == 68
+
+
 def test_components_endpoint_reports_backend_availability(client, monkeypatch):
     """Optional backends are flagged so the editor can disable the row.
 

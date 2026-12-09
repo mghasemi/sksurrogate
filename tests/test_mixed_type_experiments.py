@@ -433,7 +433,7 @@ def test_without_the_directive_the_same_encoder_candidate_is_invalid(client):
     assert encoder_rows[0]["score"] is None
     # Without the directive the API one-hot encodes, so the encoder's own error
     # is feature-engine's "no categorical variables left".
-    assert encoder_rows[0].get("errors")
+    assert "No categorical variables found" in " ".join(encoder_rows[0].get("errors") or [])
 
 
 def test_raw_frame_without_an_encoder_is_a_400_and_creates_no_job(client):

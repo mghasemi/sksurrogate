@@ -140,6 +140,11 @@ is a user pinning an encoder *after* a row-changing step; the first-step rule in
   unservable, which is worse than not shipping the directive.
 - `frozen` check: a control run without the directive produces byte-identical
   scores to `c9bf815` (no accidental default change).
+  **Verified 2026-12-09:** a detached worktree at `c9bf815` and HEAD ran the same
+  mixed-frame control config (`cat_cols`, exhaustive, fixed seed) and produced an
+  identical `evaluation_history`, best score (`-0.8833333333333333`) and best
+  sequence. The suite also pins the substitute: an omitted and an explicit
+  `frame_native=None` select the same structure and score.
 
 ---
 
@@ -344,7 +349,10 @@ Verified (UTC):
 - Full gate: `pytest tests -q` → **1639 passed, 2 skipped, 32 subtests passed**
   (554.85 s).
 - Catalog audit: all ten new rows pass under the raw-frame probe; catalog
-  **58 → 68 rows**, `frame_native` on exactly the ten encoder/imputer rows.
+  **58 → 68 rows**, `frame_native` on exactly the ten encoder/imputer rows, and
+  the endpoint test pins the total at 68 so a dropped row fails by count.
+- Frozen-score check: a detached worktree at `c9bf815` and HEAD, same control
+  config → identical history, score and best sequence.
 - `npm run build` (`tsc -b && vite build`) passes; an executable Node check of
   `spaceToModel`/`modelToSpace` round-trips `"frame": "raw"` (key order moves,
   semantics preserved).
@@ -354,5 +362,9 @@ Verified (UTC):
   `[0.910, 0.910, 0.924]`; recommendation GO scoped to `Thresholder`
   (`dev-notes/constructor-args-adr.md`).
 
-Open: D3 owner sign-off; P5 release cut (needs the owner's Docker Hub/PyPI
-tokens); P6 Vikunja sync.
+Open: **P3 implementation** (GO accepted 2026-12-09, scoped to `Thresholder`);
+**P5 release cut** (owner-gated: version bump, changelog finalization, tag, PyPI,
+Docker Hub, Pages); **P6 close-out** (tracker tasks #67–#70/#74 after owner
+sign-off and the release figure). Deferred by decision, not actionable without a
+trigger: D4 fairness metrics, D5 group splitters (3b), 3c time-series
+transformers.
