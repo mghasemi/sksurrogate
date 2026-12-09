@@ -11,6 +11,8 @@ import type { CatalogComponent, ParamSpec } from "../api/client";
 
 /** Reserved search-space key for the stacking directive (see client STACKING_COMPONENT). */
 export const STACKING_KEY = "stacking";
+/** Reserved search-space key for the frame directive (`"frame": "raw"`). */
+export const FRAME_KEY = "frame";
 /** Top-level key holding forbidden [parameter, value] rules. */
 export const FORBIDDEN_KEY = "forbidden";
 
@@ -52,6 +54,8 @@ export interface CardModel {
 export interface SpaceModel {
   cards: CardModel[]; // insertion order = key order of the JSON document
   stacking: unknown | null; // reserved directive object, or null when absent
+  /** Reserved frame directive (`"raw"`), preserved verbatim; no visual control yet. */
+  frame: string | null;
   forbidden: Array<[string, unknown]> | null;
 }
 
@@ -82,6 +86,14 @@ export function spaceToModel(json: string, catalog: CatalogComponent[]): Result<
   const doc = { ...(raw as Record<string, unknown>) };
   const stacking = STACKING_KEY in doc ? (doc[STACKING_KEY] ?? null) : null;
   delete doc[STACKING_KEY];
+  let frame: string | null = null;
+  if (FRAME_KEY in doc && doc[FRAME_KEY] != null) {
+    if (typeof doc[FRAME_KEY] !== "string") {
+      return { error: 'The "frame" directive must be a string ("raw").' };
+    }
+    frame = doc[FRAME_KEY] as string;
+  }
+  delete doc[FRAME_KEY];
 
   let forbidden: Array<[string, unknown]> | null = null;
   if (FORBIDDEN_KEY in doc && doc[FORBIDDEN_KEY] != null) {
@@ -150,7 +162,7 @@ export function spaceToModel(json: string, catalog: CatalogComponent[]): Result<
     if (Object.keys(customEntries).length > 0) card.customEntries = customEntries;
     cards.push(card);
   }
-  return { cards, stacking, forbidden };
+  return { cards, stacking, frame, forbidden };
 }
 
 /** Serialize the editor model back to a search-space JSON document string. */
@@ -195,6 +207,7 @@ export function modelToSpace(model: SpaceModel): Result<string> {
     doc[card.fqn] = entry;
   }
   if (model.stacking != null) doc[STACKING_KEY] = model.stacking;
+  if (model.frame != null) doc[FRAME_KEY] = model.frame;
   if (model.forbidden && model.forbidden.length > 0) doc[FORBIDDEN_KEY] = model.forbidden;
   return JSON.stringify(doc, null, 2);
 }

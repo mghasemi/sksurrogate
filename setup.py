@@ -52,8 +52,21 @@ _XGBOOST = ["xgboost>=2.1"]
 # release 3.12.0, 2022). On Linux/aarch64 and Apple Silicon pip falls back to
 # the sdist, which needs a C++ toolchain — keep it an explicit opt-in.
 _RGF = ["rgf-python>=3.12.0"]
+# TabICL (tabular foundation model, BSD-3-Clause). Standalone extra on purpose:
+# it pulls torch>=2.5 transitively, so it must stay out of [estimators] and out
+# of the deliberately torch-free [all] tier.
+_TABICL = ["tabicl>=2.2.1"]
 
 _ESTIMATORS = _LIGHTGBM + _XGBOOST + _RGF + ["category-encoders"]
+# Curated component packs for the visual search-space editor (see
+# api/experiment_catalog.py). feature-engine supplies numeric imputers,
+# transforms and correlation/constant/duplicate selectors; scikit-lego supplies
+# statistical transformers and robust/quantile linear models. Neither is needed
+# by `import sksurrogate`, and a catalog row whose pack is missing is greyed out
+# in the UI with this extra's install command.
+_LEGO = ["scikit-lego>=0.9.10"]
+_FEATURE_ENGINE = ["feature-engine>=1.9.4"]
+_COMPONENTS = _LEGO + _FEATURE_ENGINE
 _SENSITIVITY = ["SALib"]
 _EXPLAIN = ["eli5", "skrebate"]
 _IMBALANCE = ["imbalanced-learn"]
@@ -110,6 +123,7 @@ setup(
         "lightgbm": list(_LIGHTGBM),
         "xgboost": list(_XGBOOST),
         "rgf": list(_RGF),
+        "tabicl": list(_TABICL),
         "gbm": _LIGHTGBM + _XGBOOST,
         "estimators": list(_ESTIMATORS),
         # ---- feature support ---------------------------------------------
@@ -117,6 +131,10 @@ setup(
         "explain": list(_EXPLAIN),
         "imbalance": list(_IMBALANCE),
         "categorical": ["category-encoders"],
+        # ---- component packs (visual search-space editor) -----------------
+        "lego": list(_LEGO),
+        "feature-engine": list(_FEATURE_ENGINE),
+        "components": list(_COMPONENTS),
         "plots": list(_PLOTS),
         # ---- serving / operations ----------------------------------------
         # The API's optional distributed execution backend (api/jobs.py and
@@ -154,6 +172,7 @@ setup(
         # enormous `automl` arm (AutoGluon + PyTorch).
         "all": (
             _ESTIMATORS
+            + _COMPONENTS
             + _SENSITIVITY
             + _EXPLAIN
             + _IMBALANCE

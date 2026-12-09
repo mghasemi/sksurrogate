@@ -38,6 +38,16 @@ def _supports(estimator, method):
     return True
 
 
+def _stacking_kinds(options):
+    """Whether ``options`` ask for any out-of-fold feature at all.
+
+    When every kind is false the ``StackingEstimator`` wrapper degenerates to
+    ``transform(X) == X``; the caller skips it rather than paying a fit whose
+    output nothing consumes.
+    """
+    return any(bool(options.get(name)) for name in ("probs", "decision", "res"))
+
+
 class StackingEstimator(BaseEstimator, TransformerMixin):
     """
     Meta-transformer for adding predictions and/or class probabilities as synthetic feature(s).
@@ -70,12 +80,22 @@ class StackingEstimator(BaseEstimator, TransformerMixin):
         """
         Fit the StackingEstimator meta-transformer.
 
+        With ``res``/``probs``/``decision`` all false there is no synthetic
+        feature to produce, so :meth:`transform` returns ``X`` unchanged and the
+        wrapped estimator's predictions are never consulted. In that case the
+        estimator is **not** fitted at all: fitting it would be a wasted model fit
+        inside every outer fold for output nothing consumes. The step stays in the
+        pipeline (a plain estimator cannot be an intermediate step) and is a
+        pass-through.
+
         :param X: array-like of shape (n_samples, n_features). The training input samples.
         :param y: array-like, shape (n_samples,). The target values (integers that correspond to classes
             in classification, real numbers in regression).
         :param fit_params: Other estimator-specific parameters.
         :return: self, object. Returns a copy of the estimator
         """
+        if not _stacking_kinds({"probs": self.probs, "decision": self.decision, "res": self.res}):
+            return self
         self.estimator.fit(X, y, **fit_params)
         return self
 
@@ -487,7 +507,16 @@ class AML(BaseEstimator):
     :param cat_cols: default=None; Categorical column names for DataFrames or
         indices for array-like inputs. When set, one-hot encoding is fitted as
         part of each candidate pipeline, within each CV training fold; fitted
-        models accept the original unencoded input.
+        models accept the original unencoded input. Mutually exclusive with
+        ``frame_native``: the automatic one-hot would run *before* the selected
+        encoder and leave it nothing to encode.
+    :param frame_native: default=None; the "raw frame" contract. A collection of
+        component FQNs (or a predicate ``fqn -> bool``) allowed as the **first**
+        pipeline step when the caller has suppressed ``cat_cols``. Every candidate
+        whose first step is outside the set is rejected before a fold runs and is
+        recorded in ``evaluation_history_`` with ``status="invalid"`` so the search
+        explains itself. Used by the control plane's ``"frame": "raw"`` search-space
+        directive; see :data:`SKSurrogate.frame_native.FRAME_NATIVE_COMPONENTS`.
     :param surrogates: default=None; A list of 4-tuples determining surrogates. The first entity of each tuple is
         a scikit-learn regressor and the
         2nd entity is the number of iterations that this surrogate needs to be estimated and optimized.
@@ -551,6 +580,7 @@ class AML(BaseEstimator):
             n_jobs=-1,
             random_state=None,
             time_limit=None,
+            fit_timeout=None,
             max_evals=None,
             cpu_limit=None,
             memory_limit=None,
@@ -560,6 +590,7 @@ class AML(BaseEstimator):
             resume=False,
             callbacks=None,
             stop_check=None,
+            frame_native=None,
     ):
         from collections import OrderedDict
 
@@ -620,6 +651,23 @@ class AML(BaseEstimator):
 
         check_scoring_direction(self.scoring)
         self.cat_cols = cat_cols
+        self.frame_native = frame_native
+        if frame_native is not None:
+            # The raw-frame contract only has meaning when the automatic encoder
+            # is off and the search space itself supplies the encoders. Both
+            # combinations would silently do something other than what the caller
+            # asked for, so refuse them at construction instead of at the first
+            # fold.
+            if cat_cols is not None:
+                raise ValueError(
+                    "frame_native requires cat_cols=None: the automatic one-hot "
+                    "encoder would run before the selected frame-native step."
+                )
+            if preset is not None:
+                raise ValueError(
+                    "frame_native is not supported with preset: a preset's search "
+                    "space is numeric scikit-learn estimators only."
+                )
         if preset is not None and surrogates is None:
             self.surrogates = _preset_surrogates()
         else:
@@ -647,6 +695,9 @@ class AML(BaseEstimator):
         self.n_jobs = n_jobs
         self.random_state = random_state
         self.time_limit = time_limit
+        if fit_timeout is not None and float(fit_timeout) < 0:
+            raise ValueError("fit_timeout must be non-negative or None")
+        self.fit_timeout = float(fit_timeout) if fit_timeout else None
         self._uses_default_max_evals = max_evals is None
         self.max_evals = 20 if max_evals is None and preset is not None else max_evals
         self._apply_resource_limits()
@@ -782,6 +833,52 @@ class AML(BaseEstimator):
             else:
                 self.config_types[alg] = "transformer"
 
+    def _frame_native_allowed(self, fqn):
+        """Whether ``fqn`` may be the first step under the raw-frame contract."""
+        allowed = self.frame_native
+        if allowed is None:
+            return True
+        if callable(allowed):
+            return bool(allowed(fqn))
+        return fqn in allowed
+
+    def _frame_first_step_error(self, seq):
+        """The rejection reason for a candidate that violates ``frame_native``.
+
+        Returns ``None`` when the candidate is admissible or no contract is set.
+        The message names the offending step, because it is attached to the
+        candidate's history record and surfaces in the job payload.
+        """
+        if self.frame_native is None or self._frame_native_allowed(seq[0]):
+            return None
+        return (
+            "frame: 'raw' requires the first pipeline step to be a frame-native "
+            "transformer (a categorical encoder, CategoricalImputer or "
+            "MatchCategories), but %r is not one"
+            % (seq[0],)
+        )
+
+    def _record_rejected_candidate(self, seq, error):
+        """Record a candidate the raw-frame rule rejected before any fold ran.
+
+        The entry mirrors a failed candidate (``score=inf``, ``rule_rejected``)
+        so ``_set_best_candidate`` can explain an all-rejected search and
+        ``to_audit_dict`` carries the reason. It is never added to ``models``,
+        so it cannot enter ``get_top``.
+        """
+        self.evaluation_history_.append(
+            {
+                "pipeline": tuple(seq),
+                "estimator": None,
+                "score": float("inf"),
+                "errors": [error],
+                "rule_rejected": True,
+                "status": "invalid",
+            }
+        )
+        # Keep the stage-audit list index-aligned with the history.
+        self.stage_audits_history_.append([])
+
     def _validate_sequence(self, seq):
         """
         Validates the structure of the building sequence
@@ -791,6 +888,10 @@ class AML(BaseEstimator):
         """
         # Check the validity of the final estimator
         if self.config_types[seq[-1]] not in ["regressor", "classifier"]:
+            return False
+        # The raw-frame contract: the caller suppressed the automatic one-hot, so
+        # the pipeline itself must encode the frame before any numeric step.
+        if self.frame_native is not None and not self._frame_native_allowed(seq[0]):
             return False
         n = len(seq) - 1
         # The second to last estimator can't be `FeatureUnion`
@@ -859,6 +960,10 @@ class AML(BaseEstimator):
         Pop = []
         candidates = self.words.Generate(n)
         for cnddt in candidates:
+            error = self._frame_first_step_error(cnddt)
+            if error is not None:
+                self._record_rejected_candidate(cnddt, error)
+                continue
             if self._validate_sequence(cnddt):
                 Pop.append(cnddt)
         for seq in Pop:
@@ -913,7 +1018,20 @@ class AML(BaseEstimator):
     def _set_best_candidate(self):
         best = self.get_top(1)
         if not best:
-            raise ValueError("AML generated no candidate pipelines")
+            # Every candidate was filtered before evaluation (a frame-rule
+            # rejection or a structurally invalid space). Name the recorded
+            # reason when there is one; otherwise keep the historical message.
+            details = "; ".join(
+                dict.fromkeys(
+                    str(error)
+                    for item in self.evaluation_history_
+                    for error in (item.get("errors") or [])
+                )
+            )
+            message = "AML generated no candidate pipelines"
+            if details:
+                message += ": " + details
+            raise ValueError(message)
         best_sequence, (best_estimator, best_score) = next(iter(best.items()))
         if not math.isfinite(best_score):
             failed_items = [
@@ -921,11 +1039,23 @@ class AML(BaseEstimator):
                 if not math.isfinite(item.get("score", float("inf")))
             ]
             if failed_items and all(bool(item.get("rule_rejected")) for item in failed_items):
-                message = (
-                    "No search candidate could be fitted: every candidate was rejected. "
-                    "Check that the forbidden rules (and any conditional parameters) leave "
-                    "at least one viable configuration."
+                details = "; ".join(
+                    dict.fromkeys(
+                        str(error)
+                        for item in failed_items
+                        for error in (item.get("errors") or [])
+                    )
                 )
+                message = "No search candidate could be fitted: every candidate was rejected."
+                if details:
+                    # The raw-frame rule records one reason per rejected candidate;
+                    # naming it beats the generic "check the forbidden rules" text.
+                    message += " " + details
+                else:
+                    message += (
+                        " Check that the forbidden rules (and any conditional "
+                        "parameters) leave at least one viable configuration."
+                    )
                 emit(logging.ERROR, message)
                 raise ValueError(message)
             errors = next(
@@ -999,8 +1129,22 @@ class AML(BaseEstimator):
         for l in range(1, self.length + 1):
             candidates = self.words.Generate(l)
             for cnddt in candidates:
+                error = self._frame_first_step_error(cnddt)
+                if error is not None:
+                    self._record_rejected_candidate(cnddt, error)
+                    continue
                 if self._validate_sequence(cnddt):
                     Pop.append(cnddt)
+        if not Pop:
+            raise ValueError(
+                "AML generated no admissible candidate pipeline for this search "
+                "space%s"
+                % (
+                    " (frame: 'raw' requires a frame-native first step)"
+                    if self.frame_native is not None
+                    else ""
+                )
+            )
 
         def _eval(ppl):
             # if self.couldBfirst == []:
@@ -1043,9 +1187,15 @@ class AML(BaseEstimator):
         num_parents = kwargs.pop("num_parents", None)
         parent_prop_names = {"parents_prop", "parents_porp"}
         if num_parents is not None:
+            # The admissible population can be smaller than the requested parent
+            # count — a `frame: raw` space with one encoder and one estimator has
+            # exactly one legal sequence of each useful length — and EOA refuses a
+            # parent count above its population. Clamp instead of failing a search
+            # the engine itself just proved admissible.
+            num_parents = max(1, min(int(num_parents), len(Pop)))
             kwargs["num_parents"] = num_parents
         elif not parent_prop_names.intersection(kwargs):
-            kwargs["num_parents"] = 30
+            kwargs["num_parents"] = max(1, min(30, len(Pop)))
         mutation_prob = kwargs.pop("mutation_prob", 0.1)
         # Allow an explicit fit-level override; otherwise use the AML-level flag.
         resume = kwargs.pop("resume", self.resume)
@@ -1259,6 +1409,7 @@ class AML(BaseEstimator):
             "length": self.length,
             "scoring": self.scoring,
             "cat_cols": self.cat_cols,
+            "frame_native": self.frame_native,
             "surrogates": self.surrogates,
             "min_random_evals": self.min_random_evals,
             "cv": self.cv,
@@ -1276,6 +1427,7 @@ class AML(BaseEstimator):
             "memory_limit": self.memory_limit,
             "random_state": self.random_state,
             "time_limit": self.time_limit,
+            "fit_timeout": self.fit_timeout,
             "max_evals": self.max_evals,
             "forbidden": self.forbidden,
             "conditional": self.conditional,
@@ -1336,6 +1488,19 @@ class AML(BaseEstimator):
             self._uses_default_length = False
         if "max_evals" in params:
             self._uses_default_max_evals = False
+        if getattr(self, "frame_native", None) is not None:
+            # Same contract as __init__: the raw-frame rule needs the automatic
+            # encoder off and no preset, even when the flags are set one at a time.
+            if getattr(self, "cat_cols", None) is not None:
+                raise ValueError(
+                    "frame_native requires cat_cols=None: the automatic one-hot "
+                    "encoder would run before the selected frame-native step."
+                )
+            if getattr(self, "preset", None) is not None:
+                raise ValueError(
+                    "frame_native is not supported with preset: a preset's search "
+                    "space is numeric scikit-learn estimators only."
+                )
         self._apply_resource_limits()
         self.best_estimator_ = None
         self.evaluation_history_ = []
@@ -1516,6 +1681,11 @@ class AML(BaseEstimator):
                     self.config_types[est] in ["regressor", "classifier"]
                     and ent_idx < n - 1
             ):
+                # Always a StackingEstimator: a plain estimator cannot be a
+                # non-final pipeline step (no ``transform``). With every kind off
+                # the wrapper is a pass-through that does not fit its estimator —
+                # see ``StackingEstimator.fit`` — so "stacking off" costs nothing
+                # while the step keeps its ``estimator__`` parameter prefix.
                 mdl = self._new_estimator(clss)
                 steps.append(
                     (
@@ -1652,6 +1822,7 @@ class AML(BaseEstimator):
                 warm_start=self.resume,
                 n_jobs=self.n_jobs,
                 time_limit=self.time_limit,
+                fit_timeout=self.fit_timeout,
                 max_evals=self.max_evals,
                 random_state=self.random_state,
                 forbidden=pipeline_forbidden,

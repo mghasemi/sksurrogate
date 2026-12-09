@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { isValidElement } from "react";
 import { AlertTriangle, Inbox, Loader2 } from "lucide-react";
 
 export function Card({
@@ -153,6 +154,7 @@ export function Table<T>({
 }: {
   columns: string[];
   rows: T[];
+  /** Cells, either as `<td>` elements or as bare contents (wrapped here). */
   render: (row: T) => ReactNode[];
   keyOf: (row: T, i: number) => string | number;
   onRowClick?: (row: T) => void;
@@ -175,7 +177,17 @@ export function Table<T>({
               onClick={onRowClick ? () => onRowClick(r) : undefined}
               style={onRowClick ? { cursor: "pointer" } : undefined}
             >
-              {render(r)}
+              {/* A cell that is not a <td> is a programming slip, and the browser
+                  drops the text out of the row entirely (React renders it as a
+                  text node inside <tr>), so every value lands in one run-on line.
+                  Wrapping here keeps a wrong call site readable instead of broken. */}
+              {render(r).map((cell, c) =>
+                isValidElement(cell) && cell.type === "td" ? (
+                  cell
+                ) : (
+                  <td key={`cell-${c}`}>{cell}</td>
+                ),
+              )}
             </tr>
           ))}
         </tbody>

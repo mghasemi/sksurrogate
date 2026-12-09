@@ -54,6 +54,7 @@ the ``sksurrogate-data`` volume (``/data``). The Compose file forwards
 ``SKSURROGATE_SESSION_TTL``, ``SKSURROGATE_SESSION_COOKIE_SECURE``,
 ``SKSURROGATE_API_CORS_ORIGINS``, ``SKSURROGATE_MAX_UPLOAD_MB`` (largest
 accepted upload, default 256 MB, enforced while streaming with 413),
+``SKSURROGATE_ALLOW_BUNDLE_IMPORT`` (set to ``0`` to disable bundle import),
 ``SKSURROGATE_RATE_LIMIT`` (opt-in token buckets) with
 ``SKSURROGATE_RATE_LIMIT_JOBS_PER_MINUTE`` and
 ``SKSURROGATE_RATE_LIMIT_INFERENCE_PER_MINUTE`` into the container. Set the key
@@ -61,7 +62,10 @@ for non-local
 use; set ``SKSURROGATE_REQUIRE_AUTH=1`` to require an identity — a shared key, a
 per-user API key, a browser session, or the one-shot administrator bootstrap —
 and to make a deployment with none of those refuse to start. Use
-``--build-arg EXTRAS="..."`` to add optional packages.
+``--build-arg EXTRAS="..."`` to add optional packages. The published image
+stays torch-free; the foundation-model rows need
+``--build-arg EXTRAS="tabicl"`` at build time, which adds a multi-GB ``torch``
+install (and a first-fit download of the TabICL checkpoints).
 
 Artifact versions
 =================
@@ -379,6 +383,27 @@ dataset fingerprints stay valid.
     Non-finite interval previews are not plotted, but remain in the full results. The files are retained in
     ``reports/<task>/<job>`` under API home and removed by task data reset.
 
+``POST /api/bundles/{task_name}/import``
+    Admit an uploaded ``.bundle`` (multipart: ``file`` required, ``sidecar``
+    optional, plus ``version``, ``adopt_task`` and ``dry_run`` form fields).
+    Administrators only. A bundle is a joblib pickle, so loading it runs code
+    from the file with this process's privileges: the body is size-capped by
+    ``SKSURROGATE_MAX_UPLOAD_MB``, staged under ``<api_home>/.import/``, sniffed
+    for a pickle header, checked against its manifest checksum when supplied,
+    and loaded once **in a disposable child process** with a scrubbed
+    environment and a timeout before it is admitted. That preflight is
+    containment, not a sandbox: only import bundles from an instance you trust.
+    ``SKSURROGATE_ALLOW_BUNDLE_IMPORT=0`` disables the route.
+
+    Admission policy: a bundle whose ``task_name`` differs from the route's task
+    is refused (409) unless ``adopt_task=true``; an existing ``model_version`` is
+    never overwritten (a collision mints ``<version>-import-<timestamp>``);
+    ``created_at``, ``metrics``, ``dependencies`` and ``dataset_fingerprint`` are
+    preserved verbatim and the event is recorded as
+    ``metadata["import"]``/an ``import`` audit event — never as a measurement
+    made here. ``dry_run=true`` runs every check and returns the report
+    (origin task/version, integrity, dependency skew, warnings) without writing.
+
 ``GET /api/bundles/{task_name}/{model_version}/pipeline``
     Return scikit-learn's HTML representation of the stored estimator, including
     nested pipeline components and parameter details where supported. The UI
@@ -522,18 +547,27 @@ Pausing, stopping and resuming
 
 Long searches checkpoint themselves (EOA writes ``<task>.eoa`` before every
 generation; the surrogate stage saves per iteration), so a run can be stopped
-and continued later. By default a job runs on the API's thread pool and is not
-*killed* — Python threads cannot be — it is asked to return at its next
-candidate boundary, which keeps the checkpoint consistent. Jobs submitted with
-process isolation (below) can additionally be terminated at a wall-clock
-deadline; the checkpoint written so far is kept either way.
+and continued later. A cooperative stop alone is not enough: a Python thread
+cannot be interrupted inside a C extension, so an ``SVC`` fit that stops
+returning would ignore ``pause``/``cancel`` until it finished. A deployed API
+(``SKSURROGATE_MODE=dev`` or ``prod``) therefore runs each job in a **child
+process** by default; the parent can terminate the child's process group after a
+short grace, which also reaps the joblib/loky workers it started. ``thread``
+remains the fallback for the embedded/test path, where jobs are short and
+in-process monkeypatches must be visible.
 
 ``POST /api/jobs/{job_id}/stop``
     Body ``{"mode": "pause" | "cancel"}`` (default ``pause``). Requires edit
     access to the job's task. ``pause`` keeps the checkpoint and marks the job
     ``paused``; ``cancel`` marks it ``cancelled``. The request is recorded on the
     record (``stop_requested_at``/``stop_mode``) so the UI can show *stopping…*
-    until the worker observes it. A stop that arrives while the job is still
+    until the worker observes it. In process mode a request the worker cannot
+    observe (it is inside a C extension) is enforced by the parent: after
+    ``SKSURROGATE_JOB_STOP_GRACE_S`` for ``pause`` (default 20 s, enough to
+    checkpoint) or ``SKSURROGATE_JOB_CANCEL_GRACE_S`` for ``cancel`` (default
+    2 s, no checkpoint wanted), the child's process group gets ``SIGTERM`` and
+    then ``SIGKILL``. The last completed evaluation's checkpoint survives; only
+    the in-flight fit is lost. A stop that arrives while the job is still
     ``queued`` is honoured before the job body runs. Jobs that are not live in
     this process return **409**, as do job kinds without a checkpoint when
     ``pause`` is requested (``sensitivity``, ``nested-cv``, ``synthesis`` can
@@ -547,6 +581,19 @@ deadline; the checkpoint written so far is kept either way.
     job id; the original record is left untouched as history. Resume is refused
     when the checkpoint is gone, when another job still owns it (live or
     completed), or when the job is currently live.
+
+    A job that died *before* EOA started — no registered dataset for its task, a
+    preset that does not fit the target — never wrote an ``*.eoa`` file, so the
+    saved request exists without a checkpoint. The 409 quotes the recorded
+    failure (its last traceback line) instead of implying the file went missing,
+    and the job record carries a read-time ``checkpoint_ready`` flag (``false``
+    when there is nothing on disk, ``null`` while the job still runs) so the UI
+    does not offer a *Resume* button that cannot work.
+
+    Work that needs data is refused at submission. ``run_experiment``,
+    ``optimize-pipeline`` and retraining answer ``404 No dataset registered for
+    task 'X'`` before a job is created, instead of accepting the request and
+    failing inside the worker where only the job log would show it.
 
 The search side is a ``stop_check`` callable threaded from ``AML`` into every
 ``SurrogateRandomCV`` stage; it raises ``SearchStopped`` between candidate
@@ -582,12 +629,57 @@ checkpoint. On the wire it is ``time_limit_s`` in
 ``POST /api/experiments/{task}/run`` and
 ``POST /api/experiments/{task}/optimize-pipeline``; ``None`` means unlimited.
 
+**Stacking is opt-in here.** ``AML`` itself defaults
+``stack_res``/``stack_probs``/``stack_decision`` to ``True``, which makes every
+intermediate pipeline step pay ``1 + cv × kinds`` fits (16× with the defaults).
+The control plane does not inherit that: a search space without a ``stacking``
+directive — or with one that enables no kind — runs with stacking off, so the
+Experiments page's unticked **Stacking** box and an explicit
+``{"probs": false, "decision": false, "res": false}`` describe the same run. An
+enabled directive is recorded with the bundle's experiment audit event, which is
+what makes the run reproducible; a directive that names only ``cv`` leaves the
+three feature kinds off rather than switching them on implicitly. Direct
+``AML``/CLI callers keep the library defaults.
+
+**Raw-frame search spaces.** ``POST /api/experiments/{task}/run`` and the
+retraining trainer accept one more reserved top-level key,
+``"frame": "raw"``. It is additive: absent means the historical path, where the
+API detects the partition's non-numeric feature columns and prepends a
+fold-local one-hot encoder (``cat_cols``) to every candidate pipeline. With the
+directive present that automatic step is off, the search space's own first
+component must encode the frame, and every candidate whose first step is not a
+*frame-native* transformer is rejected before a fold runs. The roster is
+``SKSurrogate.frame_native.FRAME_NATIVE_COMPONENTS`` (the ten feature-engine
+encoder/imputer/matcher rows) plus any ``category_encoders.*`` class; the
+catalog annotates those rows with ``frame_native``. A search space that names no
+frame-native component is a ``400`` at submit time with a message naming the
+roster, so no job is created. The single-structure route
+(``/optimize-pipeline``) accepts the same directive when ``seq[0]`` is
+frame-native, which keeps an encoder-first bundle re-optimizable. The directive
+is refused for presets and temporal tasks (both already own numeric
+preprocessing), and the fitted bundle keeps the raw categorical column in its
+schema so ``predict_batch`` and the inference routes accept the unencoded frame.
+
+**Per-candidate fit timeout** (hard, enforced by joblib). ``fit_timeout_s`` on
+``POST /api/experiments/{task}/run`` and
+``POST /api/experiments/{task}/optimize-pipeline`` (default ``300``; ``0``
+disables) caps one candidate's whole cross-validation batch. The fits run in
+joblib workers; when the batch exceeds the cap joblib raises ``TimeoutError``
+and terminates those workers, the candidate is recorded as ``timed_out`` and the
+search moves to the next one. This is the difference between losing one
+candidate and losing the run: the job-level deadline remains the backstop. On a
+single-core machine the engine deliberately uses two workers, because joblib's
+sequential backend silently ignores ``timeout``. The library default is
+``None``; the control plane turns the cap on so a custom search space cannot
+recreate the 12-hour un-scaled ``SVC`` trap.
+
 **Job deadline** (hard, enforced by the API). Only process-isolated jobs can be
 stopped mid-fit, so the deadline applies when
 ``SKSURROGATE_JOB_ISOLATION=process``:
 
 ``SKSURROGATE_JOB_ISOLATION``
-    ``thread`` (default) or ``process``. ``process`` runs each experiment /
+    ``process`` for a deployed API (``SKSURROGATE_MODE=dev|prod``) and
+    ``thread`` otherwise (embedded/test). ``process`` runs each experiment /
     pipeline-optimization job in a child process with its own process group;
     ``api.isolation`` watches it and can terminate the group, which also reaps
     the joblib/loky workers that child started.
@@ -597,8 +689,12 @@ stopped mid-fit, so the deadline applies when
     the search stops itself at the limit, and the doubling covers the final
     refit and bundle write.
 ``SKSURROGATE_JOB_STOP_GRACE_S``
-    Seconds a job gets to reach a checkpoint after the deadline fires (default
-    ``20``) before the process group is killed.
+    Seconds a *pause* gets to reach a checkpoint after the request or deadline
+    (default ``20``) before the process group is killed.
+``SKSURROGATE_JOB_CANCEL_GRACE_S``
+    Seconds a *cancel* gets before the process group is killed (default ``2``);
+    a cancel keeps no checkpoint, so waiting the pause grace only delays the
+    user.
 
 The order is always *checkpoint first, kill second*: at the deadline the child
 is asked to stop (``pause``), and only a child that is still alive after the
@@ -608,9 +704,10 @@ grace period is terminated. Either way the record carries
 
 Isolation trades two things for that guarantee: the child re-imports the API
 and ``SKSurrogate`` (about a second of start-up) and does not inherit in-process
-monkeypatches, which is why the library default stays ``thread`` and the
-shipped deployment opts into ``process``. Logs, pause/cancel and the compute
-budget are restored inside the child, so the UI keeps tailing the same stream.
+monkeypatches, which is why the *library* keeps ``thread`` as the fallback while
+a deployed API (``SKSURROGATE_MODE=dev|prod``) defaults to ``process``. Logs,
+pause/cancel and the compute budget are restored inside the child, so the UI
+keeps tailing the same stream.
 
 Liveness is process-local
 -------------------------

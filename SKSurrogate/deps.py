@@ -37,6 +37,7 @@ from typing import Any
 __all__ = [
     "EXTRA_FOR_MODULE",
     "MissingOptionalDependency",
+    "PROVENANCE_PACKAGES",
     "extra_for",
     "is_available",
     "require",
@@ -48,7 +49,15 @@ EXTRA_FOR_MODULE: dict[str, str] = {
     "lightgbm": "lightgbm",
     "xgboost": "xgboost",
     "rgf": "rgf",
+    # TabICL is a tabular foundation model: standalone extra (its torch
+    # dependency is too heavy for [estimators] and the torch-free [all] tier).
+    "tabicl": "tabicl",
     "category_encoders": "categorical",
+    # Curated component packs for the visual search-space editor. Both are
+    # optional: the rows stay visible in the UI (greyed, with the install
+    # command) until the extra is present.
+    "sklego": "lego",
+    "feature_engine": "feature-engine",
     "SALib": "sensitivity",
     "eli5": "explain",
     "skrebate": "explain",
@@ -65,6 +74,46 @@ EXTRA_FOR_MODULE: dict[str, str] = {
 }
 
 _INSTALL_HINT = 'pip install "sksurrogate[{extra}]"'
+
+#: Optional packs that are worth recording as *provenance* even though nothing
+#: imports them at module scope: a fitted pipeline may contain their estimators
+#: and transformer, so a bundle built with one of them is unloadable — and, more
+#: importantly, unexplainable — in an environment that lacks it. ``(module,
+#: distribution)`` pairs, consumed by ``modelbundle._dependencies`` and by
+#: ``manifest.OPTIONAL_PACKAGES`` so the two lists cannot drift.
+PROVENANCE_PACKAGES: tuple[tuple[str, str], ...] = (
+    ("sklego", "scikit-lego"),
+    ("feature_engine", "feature-engine"),
+)
+
+#: Extras that ``pip install "sksurrogate[all]"`` actually provides. The
+#: all-tier in ``setup.py`` deliberately leaves out the heavy torch-dependent
+#: extras (``automl``, ``tabicl``), the developer extra (``test``), the
+#: agent-server extra (``mcp``) and ``forecasting``, so naming ``[all]`` as a
+#: remedy for those would be wrong advice. Kept honest by
+#: ``tests/test_optional_deps.py`` (parity test), so a setup.py edit cannot
+#: drift silently.
+_EXTRAS_IN_ALL: frozenset[str] = frozenset(
+    {
+        "lightgbm",
+        "xgboost",
+        "rgf",
+        "gbm",
+        "estimators",
+        "categorical",
+        "sensitivity",
+        "explain",
+        "imbalance",
+        "lego",
+        "feature-engine",
+        "components",
+        "plots",
+        "dask",
+        "api",
+        "ui",
+        "benchmark",
+    }
+)
 
 
 class MissingOptionalDependency(ImportError):
@@ -89,7 +138,8 @@ class MissingOptionalDependency(ImportError):
             message += f"\nInstall it with: {_INSTALL_HINT.format(extra=extra)}"
         else:
             message += f"\nInstall it with: pip install {self.requirement}"
-        message += "\nOr install every supported backend at once: pip install \"sksurrogate[all]\""
+        if extra and extra in _EXTRAS_IN_ALL:
+            message += "\nOr install every supported backend at once: pip install \"sksurrogate[all]\""
         super().__init__(message)
 
 

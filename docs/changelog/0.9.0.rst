@@ -1,0 +1,204 @@
+0.9.0 — unreleased
+==================
+
+An opt-in release: the Experiments page gains two tabular foundation-model
+estimators, and the install surface gains one standalone extra for them. Nothing
+in the default install, in ``[estimators]`` or in ``[all]`` changes.
+
+Foundation-model estimators
+~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+* **Added:** the ``sksurrogate[tabicl]`` extra installs ``tabicl>=2.2.1``
+  (BSD-3-Clause, Soda team at Inria). It is a *standalone* extra: ``tabicl``
+  pulls ``torch>=2.5``, so it is deliberately absent from ``[estimators]`` and
+  from ``[all]`` — the CI and Docker tiers stay torch-free. Install it per
+  environment with ``pip install "sksurrogate[tabicl]"``.
+* **Added:** two rows in the Experiments component library —
+  ``tabicl.TabICLClassifier`` (classification) and ``tabicl.TabICLRegressor``
+  (regression), both ``preselected=False``. Both are in-context foundation
+  models, so a "fit" is a forward pass over the training table rather than
+  parameter fitting. Until the extra is installed they still appear, greyed with
+  a *needs install* badge, the exact install command and an **Unavailable**
+  state (the button is disabled); installing it makes them selectable without
+  restarting the API.
+* **Documented caps:** best from roughly 300 to 100,000 training samples and up
+  to 2,000 features; the checkpoints were pretrained on 300–48K samples and
+  2–100 columns, and quality can degrade much below 300 rows and much beyond
+  ~100 features. The first fit downloads the checkpoints from the Hugging Face
+  repo ``jingang/TabICL`` — network access is needed once, unless an explicit
+  ``model_path`` is given.
+* **Measured:** a CPU fit takes about 12 s at n=2,000, d=10, and 19.6 s at
+  n=5,000 with ``cv=2``. Seeded refits are bitwise identical on CPU; a different
+  seed changes the predictions.
+
+Optional component packs
+~~~~~~~~~~~~~~~~~~~~~~~~
+
+* **Added:** two opt-in packs for the Experiments → Advanced component library —
+  ``sksurrogate[feature-engine]`` (``feature-engine>=1.9.4``) and
+  ``sksurrogate[lego]`` (``scikit-lego>=0.9.10``), with ``[components]``
+  installing both. Both are torch-free, so they also join ``[all]`` and the
+  CI/Docker manifest and the catalog stays exercised there.
+* **Added:** 29 catalog rows. feature-engine contributes 15 numeric
+  transformers: mean/median, arbitrary-number and missing-indicator imputers,
+  winsorising, three discretisers (equal-width, equal-frequency, geometric),
+  mean normalisation, Yeo-Johnson / log(1+|x|) / arcsinh transforms, and
+  constant / duplicate / correlated-feature selectors. scikit-lego contributes
+  five transformers (column capping, monotone splines, interval encoding, noise
+  injection, orthogonal projection) and nine estimators (LAD, quantile,
+  asymmetric-loss, dead-zone and LOWESS regression; Gaussian-mixture, Bayesian
+  mixture and kernel-density classification).
+* **Added:** a ``library`` field on every catalog row, a pack filter above the
+  component search box, and **Settings → Component libraries** to hide a pack for
+  this browser. Hiding is a view: a saved search space that already names a
+  hidden pack's component still renders, round-trips and submits.
+* **Added:** ``scripts/audit_component_catalog.py`` and its pytest wrapper. The
+  audit imports every installed row, checks that each search parameter is a real
+  constructor parameter (an unknown key aborts the whole search, not one trial)
+  and fits the component at its parameter corner values. It caught an invalid
+  feature-engine enum spelling (``quantiles``, not ``quantile``), a
+  scale-dependent ``VarianceThreshold`` range that deleted every feature, and an
+  under-sampler ratio that asks imbalanced-learn to *create* majority samples.
+* **Fixed:** ``SensAprx.transform`` and ``CorrelationThreshold.transform``
+  sliced ``X[:, …]`` unconditionally and raised ``InvalidIndexError`` for a
+  DataFrame — so both catalog rows failed for every config-based experiment
+  whose dataset has no categorical column. They now preserve the input
+  container (a frame in, a frame out with the kept column names).
+* **Provenance:** a bundle now records the ``scikit-lego`` / ``feature-engine``
+  version when the pack is installed, and a strict load refuses a bundle whose
+  pack is missing instead of failing later at unpickle with a bare
+  ``ModuleNotFoundError``.
+* **Not added:** mlxtend. Its transformers and regressor do not implement
+  scikit-learn 1.9's tag protocol (``is_classifier`` raises and aborts the whole
+  search), every ensemble and feature selector needs estimator instances in its
+  constructor, and its constructible classifiers expose ``random_seed`` instead of
+  ``random_state``, so the search cannot seed them. It stays usable from your own
+  code and from Raw search-space JSON.
+
+Categorical encoders (raw-frame search spaces)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+* **Added:** ten feature-engine categorical rows to the Experiments component
+  library — the eight public encoders (one-hot, count/frequency, mean, weight of
+  evidence, rare-label, decision-tree, ordinal, string-similarity), the
+  ``CategoricalImputer`` and ``MatchCategories``.
+* **Added:** the reserved ``"frame": "raw"`` search-space directive. An explicit
+  search space normally runs on a frame the API has already one-hot encoded
+  (a fold-local encoder is prepended), which left feature-engine's encoders with
+  no categorical column to consume. The directive suppresses that step and
+  requires the **first** component of every candidate pipeline to be a
+  *frame-native* transformer: one of the ten rows above, or any
+  ``category_encoders`` class. Candidates that start with a numeric step are
+  rejected before a fold runs and the reason is recorded in the job's
+  ``evaluation_history``; a space that names no frame-native component is a
+  ``400`` at submit time, so no job is created. The library annotates those rows
+  with ``frame_native`` so the editor never parses class names.
+* **Contract:** a raw-frame bundle keeps the raw categorical column in its
+  schema, so ``predict_batch`` and ``POST /api/inference/{task}/predict`` accept
+  the unencoded frame — the encoder is the pipeline's own first step. The
+  directive is edited in the Raw tab; Visual mode preserves it untouched.
+* **Leakage:** target-based encoders (mean, weight of evidence, decision tree,
+  rare label) are fitted inside each CV fold on cloned pipelines, so their
+  mapping never sees validation rows. The first-step rule removes the one
+  order that could leak (encode, change the row set, encode again).
+* **Note:** ``CategoricalImputer``, ``MatchCategories`` and
+  ``RareLabelEncoder`` keep their output categorical; a numeric encoder must
+  follow them in the same pipeline. The search explores the orders and records
+  the invalid ones rather than hiding the rows.
+* **Unchanged:** default-path runs are byte-identical — the directive is off
+  unless the search-space document says ``"raw"``.
+
+Confusion-rate scorers
+~~~~~~~~~~~~~~~~~~~~~~
+
+* **Added:** four binary confusion rates to the Experiments scoring dropdown —
+  false positive rate, false negative rate, true positive rate (recall) and true
+  negative rate (specificity) — each with its direction in the payload
+  (``higher_is_better``), so the result panel converts scikit-learn's stored
+  higher-is-better form back into the metric's natural units.
+* **Why project-defined:** scikit-lego 0.9.10 no longer ships the plain
+  two-argument rate helpers (``false_positive_rate`` and friends); its metrics
+  module now only has ``correlation_score``, ``p_percent_score``,
+  ``equal_opportunity_score`` and ``subset_score``. The four rates live in
+  ``SKSurrogate.scoring`` and are exposed through the same ``make_scorer``
+  contract, so no optional pack is required to use them.
+* **Scope:** binary targets only. A multi-class target raises a named error
+  instead of silently reporting one class's rate; the fairness metrics that need
+  a ``sensitive_feature`` column remain deferred (they are a data-contract
+  change, not a dropdown entry).
+
+Job control and timeouts
+~~~~~~~~~~~~~~~~~~~~~~~~
+
+* **Changed:** a deployed API (``SKSURROGATE_MODE=dev`` or ``prod``) now runs
+  experiment jobs in a child process by default. A cooperative stop cannot
+  interrupt a fit inside a C extension — an un-scaled ``SVC`` is the concrete
+  case — so Stop used to wait for the current fit to return. The parent now
+  terminates the child's whole process group (joblib/loky workers included)
+  after a grace: 20 s for ``pause`` (enough to checkpoint) and 2 s for
+  ``cancel``. ``thread`` remains the fallback for the embedded/test path.
+* **Added:** ``SKSURROGATE_JOB_CANCEL_GRACE_S`` (default ``2``) separates the
+  cancel grace from ``SKSURROGATE_JOB_STOP_GRACE_S`` (pause/deadline).
+* **Added:** a per-candidate fit cap, ``fit_timeout_s`` in the experiment and
+  optimize-pipeline requests (default ``300``; ``0`` disables). The Experiments
+  → Run settings form exposes it as **Per-fit timeout (s)** next to the
+  whole-run **Time budget (s)**. Joblib terminates the candidate's workers on
+  expiry, the candidate is recorded as ``timed_out``, and the search continues —
+  one pathological fit no longer consumes the whole run. The library keeps
+  ``fit_timeout=None`` as its default.
+* **Added:** ``requires_scaling`` on the SVC/SVR catalog rows and an editor
+  warning when no scaler precedes them. Presets scale numerics per fold; a
+  custom search space does not. This is the cheap preventive half of the same
+  failure (10,000 rows, unscaled features, ``gamma="scale"``).
+
+Web UI
+~~~~~~
+
+* **Fixed:** every toggle on the Ensembles page rendered as a full-width white
+  slab — ``683 × 33`` px for **Register as candidate**, and 217–439 px wide for
+  the three refinement toggles — because the global form style sizes every
+  ``input`` to 100 % width and the page wrapped its checkboxes in a ``.field``
+  label. A checkbox/radio reset now keeps the intrinsic box in any placement, so
+  the same latent bug on Retraining's ``due = true`` toggle is gone too.
+* **Changed:** **Register as candidate** sits beside **Fit ensemble**, the run it
+  describes, instead of trailing the form grid; and the three **Refinements**
+  stages are separate blocks — toggle, the settings it governs beneath it, dimmed
+  while off — instead of a column of toggles opposite a right-aligned row of
+  controls. Unticking a stage keeps its settings visible but disabled.
+* **Docs:** the UI manual's Ensembles figures are recaptured for that layout —
+  one for the form, one for the stored-ensemble table and the comparison
+  **Details** opens.
+
+Serving across pandas versions
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+* **Fixed:** a bundle records each column's dtype as ``str(series.dtype)`` and
+  validates served rows against that token. pandas 3.0 renamed the default text
+  dtype's spelling from ``object``/``string`` to ``str``, so a bundle fitted under
+  pandas 2 refused every text column when served under pandas 3 (``column
+  'surname' has dtype 'str'; expected 'object'``), and the reverse. The three
+  spellings are now one class (``SKSurrogate.dtypes``), used by batch serving,
+  dataset compatibility checks and drift detection; every other dtype stays
+  strict — ``int64`` against a nullable ``Int64`` or a ``float64`` column is still
+  an error, because it describes a different estimator input. Caught by CI's
+  *current deps* job on pandas 3.1.2, where the raw-frame serving test failed.
+
+Not bundled
+~~~~~~~~~~~
+
+* TabPFN-2.5+/3.x (PyPI ``tabpfn``) and Google TabFM
+  (``tabfm-non-commercial-v1.0``) release their default weights under
+  non-commercial terms: TabPFN's ``V3_5`` checkpoints sit behind browser license
+  acceptance, with commercial use routed to Prior Labs sales. Neither gets an
+  extra or a catalog row, so both stay user-installed: install and license them
+  yourself if their terms suit you.
+
+Upgrading
+~~~~~~~~~
+
+No breaking API change. The search-space document accepts one new reserved key,
+``"frame": "raw"`` (additive; absent means the historical path). An
+``[estimators]`` install is unchanged and still pulls no new
+packages. ``[all]`` now also installs the two torch-free component packs
+(``feature-engine``, ``scikit-lego``); environments that add ``[tabicl]`` pull
+``torch`` and the TabICL rows.

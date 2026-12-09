@@ -342,3 +342,40 @@ def test_base_weights_endpoint_backfills_a_task(client):
     assert payload["weights_columns"] == ["pearson", "variance"]
     assert payload["feature_count"] == 5
     assert client.get("/api/sensitivity/backfill/top-features").json()["available"] is True
+
+
+def test_both_selectors_accept_a_dataframe_and_keep_its_columns():
+    """A search-space pipeline feeds a DataFrame, not an array.
+
+    ``SensAprx.transform`` and ``CorrelationThreshold.transform`` both indexed
+    ``X[:, ...]`` unconditionally, which raises ``InvalidIndexError`` for a
+    pandas frame — i.e. the two catalog rows failed for every config-based
+    experiment whose dataset has no categorical column (``api/training.py``
+    passes the frame straight through in that case). The API's own sensitivity
+    routes hand them a numpy projection, which is why this stayed invisible.
+    """
+    from SKSurrogate import CorrelationThreshold
+
+    rng = np.random.RandomState(0)
+    frame = pd.DataFrame(
+        {
+            "a": np.linspace(0.0, 1.0, 60),
+            "b": np.linspace(0.0, 1.0, 60) * 2.0,  # perfectly correlated with a
+            "c": rng.normal(size=60),
+        }
+    )
+
+    corr = CorrelationThreshold(threshold=0.99).fit(frame)
+    kept = corr.transform(frame)
+    assert isinstance(kept, pd.DataFrame)
+    assert kept.shape == (60, 2)
+    assert set(kept.columns) <= set(frame.columns)
+    assert not {"a", "b"} <= set(kept.columns), "one of the collinear pair must go"
+    # The array path is unchanged: positional slicing, ndarray out.
+    assert isinstance(corr.transform(frame.to_numpy()), np.ndarray)
+
+    sens = SensAprx(method="morris", n_features_to_select=2).fit(frame, frame["a"] + frame["c"])
+    selected = sens.transform(frame)
+    assert isinstance(selected, pd.DataFrame)
+    assert selected.shape == (60, 2)
+    assert set(selected.columns) <= set(frame.columns)

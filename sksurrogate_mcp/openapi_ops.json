@@ -1,6 +1,6 @@
 {
   "generated_from_version": "0.8.2",
-  "operation_count": 152,
+  "operation_count": 153,
   "operations": [
     {
       "method": "POST",
@@ -121,6 +121,11 @@
       "method": "GET",
       "path": "/api/bundles/{task_name}/best",
       "summary": "Best Bundle"
+    },
+    {
+      "method": "POST",
+      "path": "/api/bundles/{task_name}/import",
+      "summary": "Import Bundle Route"
     },
     {
       "method": "GET",

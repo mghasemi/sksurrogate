@@ -27,6 +27,7 @@ from pathlib import Path
 import joblib
 
 from .manifest import MANIFEST_SCHEMA_VERSION, sha256_file
+from .deps import PROVENANCE_PACKAGES, is_available
 
 
 BUNDLE_FORMAT_VERSION = 2
@@ -71,6 +72,17 @@ def _dependencies():
     for package in ("numpy", "pandas", "scikit-learn", "SKSurrogate"):
         try:
             dependencies[package] = importlib.metadata.version(package)
+        except importlib.metadata.PackageNotFoundError:
+            continue
+    # Component packs the fitted pipeline may actually contain. Recorded only
+    # when installed, and compared on load like the core four: a bundle trained
+    # with feature-engine transformers must not be silently opened by an image
+    # that cannot unpickle them.
+    for module, distribution in PROVENANCE_PACKAGES:
+        if not is_available(module):
+            continue
+        try:
+            dependencies[distribution] = importlib.metadata.version(distribution)
         except importlib.metadata.PackageNotFoundError:
             continue
     return dependencies

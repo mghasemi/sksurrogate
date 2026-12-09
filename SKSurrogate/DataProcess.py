@@ -475,19 +475,27 @@ class ArrayAsFrame(TransformerMixin, BaseEstimator):
 def _is_frame_first(first_step):
     """Whether a pipeline's first step can only consume a named DataFrame.
 
-    Two shapes reach the pipelines this library builds: the preset path starts with
-    :class:`FoldLocalDataPreprocessor`, and the ``cat_cols`` path (``AML``) starts with a
-    ``category_encoders`` encoder whose ``cols`` are *names*. Both refuse a positional
-    matrix, so both need :class:`ArrayAsFrame` in front once a wrapper (bagging, boosting,
-    calibration) has validated the frame down to an array.
+    Three shapes reach the pipelines this library builds: the preset path starts with
+    :class:`FoldLocalDataPreprocessor`, the ``cat_cols`` path (``AML``) starts with a
+    ``category_encoders`` encoder whose ``cols`` are *names*, and a ``frame: raw``
+    search starts with a curated frame-native transformer that selects columns by
+    name. All refuse a positional matrix, so all need :class:`ArrayAsFrame` in front
+    once a wrapper (bagging, boosting, calibration) has validated the frame down to
+    an array.
     """
     if isinstance(first_step, FoldLocalDataPreprocessor):
         return True
     try:
         from category_encoders.utils import BaseEncoder as CategoryEncoder
     except Exception:  # pragma: no cover - optional dep absent
-        return False
-    return isinstance(first_step, CategoryEncoder)
+        CategoryEncoder = None
+    if CategoryEncoder is not None and isinstance(first_step, CategoryEncoder):
+        return True
+    from .frame_native import is_frame_native
+
+    return is_frame_native(
+        "%s.%s" % (type(first_step).__module__, type(first_step).__qualname__)
+    )
 
 
 def _check_column_agreement(recorded, columns, owner):
@@ -600,6 +608,14 @@ def preprocesses_frames(estimator):
             return False
         first_step = steps[0][1]
     if isinstance(first_step, FoldLocalDataPreprocessor):
+        return True
+    # A `frame: raw` pipeline's first step is a curated frame-native transformer;
+    # it consumes the raw frame and needs no second encoder in front of it.
+    from .frame_native import is_frame_native
+
+    if is_frame_native(
+        "%s.%s" % (type(first_step).__module__, type(first_step).__qualname__)
+    ):
         return True
     # category_encoders encoders (``cat_cols`` path) work on named columns and
     # thus also expect a raw frame; treat them as already preprocessing.

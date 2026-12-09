@@ -36,6 +36,15 @@ from SKSurrogate import (
     validate_params,
 )
 from SKSurrogate.DataProcess import FoldLocalDataPreprocessor, frame_tolerant
+from SKSurrogate.frame_native import FRAME_NATIVE_COMPONENTS, is_frame_native
+from SKSurrogate.scoring import (
+    CONFUSION_RATE_SCORERS,
+    LOWER_IS_BETTER_SCORERS,
+    false_negative_rate,
+    false_positive_rate,
+    true_negative_rate,
+    true_positive_rate,
+)
 
 from . import compute, control, logs
 from .columns import coerce_declared_datetimes, drop_ignored, read_ignored_columns
@@ -92,6 +101,10 @@ _SCORING_ACRONYMS = {
 _SCORING_FAMILY_OVERRIDES = {
     "positive_likelihood_ratio": "Classification",
     "neg_negative_likelihood_ratio": "Classification",
+    "false_positive_rate": "Classification",
+    "false_negative_rate": "Classification",
+    "true_positive_rate": "Classification",
+    "true_negative_rate": "Classification",
 }
 
 
@@ -201,7 +214,45 @@ def standard_scoring_options():
     """
     groups = {"Classification": [], "Regression": [], "Clustering": [], "Other": []}
     for name in sorted(get_scorer_names()):
-        groups[_scoring_family(name)].append({"value": name, "label": _scoring_label(name)})
+        groups[_scoring_family(name)].append(
+            {
+                "value": name,
+                "label": _scoring_label(name),
+                # scikit-learn's storage convention: neg_* names measure an error
+                # and are already negated; every other scorer is a score.
+                "higher_is_better": not name.startswith("neg_"),
+            }
+        )
+    # Project-defined binary confusion rates. scikit-lego 0.9.10 no longer ships
+    # its old false/true-positive/negative-rate helpers (only correlation_score,
+    # p_percent_score, equal_opportunity_score, subset_score), so these are
+    # defined in SKSurrogate.scoring and offered with their real direction: the
+    # search stores make_scorer's higher-is-better form, while FPR/FNR are
+    # reported as "lower is better".
+    groups["Classification"].extend(
+        [
+            {
+                "value": "false_positive_rate",
+                "label": "False Positive Rate (lower is better)",
+                "higher_is_better": False,
+            },
+            {
+                "value": "false_negative_rate",
+                "label": "False Negative Rate (lower is better)",
+                "higher_is_better": False,
+            },
+            {
+                "value": "true_positive_rate",
+                "label": "True Positive Rate / Recall",
+                "higher_is_better": True,
+            },
+            {
+                "value": "true_negative_rate",
+                "label": "True Negative Rate / Specificity",
+                "higher_is_better": True,
+            },
+        ]
+    )
     # Project-defined metrics that scikit-learn does not ship. MASE is not here on
     # purpose: it needs the in-sample history of the fold, so it is a backtest
     # metric (mltrack.backtest), not a (y_true, y_pred) scorer. ``rmse_scaled``
@@ -229,7 +280,13 @@ def standard_scoring_options():
 #: seasonal difference, which a ``(y_true, y_pred)`` scorer never sees — compute it
 #: from a rolling-origin backtest (``mltrack.backtest``), where the training window
 #: is known per origin.
-_CUSTOM_SCORERS = ("neg_smape",)
+_CUSTOM_SCORERS = (
+    "neg_smape",
+    "false_positive_rate",
+    "false_negative_rate",
+    "true_positive_rate",
+    "true_negative_rate",
+)
 
 
 def build_custom_scorer(name):
@@ -240,7 +297,31 @@ def build_custom_scorer(name):
 
     if name == "neg_smape":
         return make_scorer(smape, greater_is_better=False), False
+    rates = {
+        "false_positive_rate": false_positive_rate,
+        "false_negative_rate": false_negative_rate,
+        "true_positive_rate": true_positive_rate,
+        "true_negative_rate": true_negative_rate,
+    }
+    if name in rates:
+        # FPR/FNR are errors; TPR/TNR are scores. make_scorer's sign is what the
+        # search maximizes, so the direction must be passed here, not inferred.
+        lower = name in LOWER_IS_BETTER_SCORERS
+        return make_scorer(rates[name], greater_is_better=not lower), not lower
     raise ValueError("Unknown custom scorer %r" % (name,))
+
+
+def resolve_search_scoring(scoring):
+    """The value ``AML``'s search consumes for ``scoring``.
+
+    A project-defined scorer name (the binary confusion rates, ``neg_smape``) is
+    not in ``sklearn.metrics.get_scorer_names()``, so passing the string to
+    ``cross_val_score`` fails. Resolve it to the ``make_scorer`` object here;
+    the *payload* keeps the name, which is what ``scoring_display`` explains.
+    """
+    if isinstance(scoring, str) and scoring in _CUSTOM_SCORERS:
+        return build_custom_scorer(scoring)[0]
+    return scoring
 
 
 _LEARNING_CURVE_METRICS = {
@@ -294,6 +375,14 @@ def scoring_display(scoring):
     if entry is not None:
         negated = bool(entry.get("negate"))
         label = entry["label"]
+    elif scoring in CONFUSION_RATE_SCORERS:
+        negated = scoring in LOWER_IS_BETTER_SCORERS
+        label = {
+            "false_positive_rate": "False positive rate",
+            "false_negative_rate": "False negative rate",
+            "true_positive_rate": "True positive rate",
+            "true_negative_rate": "True negative rate",
+        }[scoring]
     else:
         name = str(scoring or "")
         negated = name.startswith("neg_")
@@ -597,6 +686,29 @@ def load_partition(task_name, partition):
     # inspects dtypes, otherwise they are one-hot encoded as categories.
     frame = coerce_declared_datetimes(frame, task_name=task_name)
     return drop_ignored(frame, read_ignored_columns(task_name))
+
+
+def require_registered_dataset(task_name):
+    """Refuse to enqueue work for a task that has no dataset.
+
+    Submitting an experiment or a retraining job for a task with no registered
+    data used to be accepted; the job then died inside the fit with
+    ``404: No dataset registered for task 'X'`` — before EOA wrote anything — so
+    the failure only existed as a job-log line and a later "resume" answered
+    "no EOA checkpoint", which reads like a lost file rather than a task that
+    never had data. One metadata read here turns the same condition into an
+    immediate 404 on the request.
+
+    Guarded on the tracking database so a mistyped task name is not answered by
+    *creating* an empty task database as a side effect.
+    """
+    try:
+        registered = settings.mltrace_db_path(task_name).exists()
+    except OSError:
+        registered = False
+    if not registered:
+        raise not_found("No dataset registered for task %r" % task_name)
+    get_registered_target(task_name)
 
 
 def get_registered_target(task_name):
@@ -1196,6 +1308,85 @@ _STACKING_FIELDS = {
     "n_jobs": "stack_n_jobs",
 }
 
+#: What a search space *without* a ``stacking`` directive means here: no
+#: out-of-fold features at all.
+#:
+#: ``AML.__init__`` defaults ``stack_res``/``stack_probs``/``stack_decision`` to
+#: ``True``, so a bare ``AML(config=...)`` pays ``1 + cv × kinds`` fits for every
+#: intermediate step. That default is right for a library caller who chose it, but
+#: a control-plane run is different: the Experiments page exposes stacking as one
+#: checkbox in the Advanced tab, and a cleared checkbox cannot mean "the library's
+#: defaults are quietly on". A run that wants out-of-fold features says so in its
+#: search space, and the directive is recorded with the bundle so the run stays
+#: reproducible. Direct ``AML(...)``/CLI callers are unaffected.
+STACKING_DEFAULT = {"res": False, "probs": False, "decision": False}
+
+
+#: Config key reserved for the frame directive — it configures how the feature
+#: matrix reaches the search (the automatic one-hot encoder on or off) rather
+#: than naming a pipeline component, so it is pulled out of the search space
+#: before the space is parsed.
+FRAME_KEY = "frame"
+
+#: The only accepted ``frame`` value. ``"raw"`` suppresses the automatic
+#: one-hot encoder, so the search space itself must start with a frame-native
+#: transformer (see :data:`SKSurrogate.frame_native.FRAME_NATIVE_COMPONENTS`).
+FRAME_RAW = "raw"
+
+
+def split_frame_directive(config, *, require_frame_native=True):
+    """Split and validate an optional ``"frame"`` directive out of a config.
+
+    Returns ``(config, frame)`` where ``frame`` is ``"raw"`` or ``None``. An
+    unknown value is a 400 rather than a silent fall back to the default path:
+    a typo must not quietly run the automatic one-hot encoder and make every
+    selected encoder invalid.
+
+    When ``frame == "raw"`` the remaining space is validated here, before any
+    job is created: suppressing the automatic encoder is only sound if at least
+    one configured component is a frame-native first step. Without that check
+    every candidate dies on an object column with a dtype error that reads like
+    an engine bug. ``require_frame_native=False`` is for the single-structure
+    path, where the first step is named by ``seq`` rather than by the config.
+    """
+    if not isinstance(config, dict) or FRAME_KEY not in config:
+        return config, None
+    value = config.get(FRAME_KEY)
+    if value != FRAME_RAW:
+        raise bad_request(
+            "The 'frame' directive accepts only \"raw\"; got %r." % (value,)
+        )
+    remaining = {key: value for key, value in config.items() if key != FRAME_KEY}
+    native = sorted(fqn for fqn in remaining if is_frame_native(str(fqn)))
+    if require_frame_native and not native:
+        raise bad_request(
+            "frame: 'raw' disables the automatic one-hot encoder, so the first "
+            "pipeline step must be a frame-native transformer (a categorical "
+            "encoder, CategoricalImputer or MatchCategories). None of this search "
+            "space's components is one. Add one of: %s — or any "
+            "category_encoders.* encoder — and keep it as the pipeline's first step."
+            % ", ".join(sorted(FRAME_NATIVE_COMPONENTS))
+        )
+    return remaining, FRAME_RAW
+
+
+def validate_frame_pipeline(seq, frame_mode):
+    """Refuse a ``frame: raw`` structure whose first step is not frame-native.
+
+    The search path's analogue is :func:`split_frame_directive`'s roster check;
+    a single structure names its first step in ``seq`` instead of in the config,
+    so both the router (before a job exists) and the fitter call this.
+    """
+    if frame_mode != FRAME_RAW:
+        return
+    if not seq or not is_frame_native(str(seq[0])):
+        raise bad_request(
+            "frame: 'raw' requires the first pipeline step to be a frame-native "
+            "transformer, but %r is not one. Put a categorical encoder first, or "
+            "drop the 'frame' directive to use the automatic one-hot encoder."
+            % (seq[0] if seq else None,)
+        )
+
 
 def extract_stacking(config):
     """Split an optional ``"stacking"`` directive out of a search-space config.
@@ -1205,13 +1396,21 @@ def extract_stacking(config):
     (``stack_res``/``stack_probs``/``stack_decision``/``stack_cv``/``stack_n_jobs``).
     Stacking is applied to intermediate estimators only; the directive therefore
     never becomes a pipeline step and is removed from the search space.
+
+    An absent (or ``None``) directive turns stacking **off** — see
+    :data:`STACKING_DEFAULT` — so an unticked checkbox in the UI and an explicit
+    ``{"probs": false, "decision": false, "res": false}`` mean the same thing.
     """
     if not isinstance(config, dict) or STACKING_KEY not in config:
-        return config, {}
+        return config, {_STACKING_FIELDS[field]: value for field, value in STACKING_DEFAULT.items()}
     directive = config.get(STACKING_KEY) or {}
     if not isinstance(directive, dict):
         raise bad_request("The 'stacking' directive must be an object of res/probs/decision/cv/n_jobs")
-    kwargs = {}
+    # Start from "off" and let the directive override: a directive that names only
+    # ``cv`` must not silently switch three feature kinds on.
+    kwargs: dict[str, Any] = {
+        _STACKING_FIELDS[field]: value for field, value in STACKING_DEFAULT.items()
+    }
     for field, target in _STACKING_FIELDS.items():
         if field not in directive or directive[field] is None:
             continue
@@ -1399,6 +1598,8 @@ def fit_experiment_bundle(
     n_jobs=None,
     label=None,
     time_limit=None,
+    fit_timeout=None,
+    frame_mode=None,
 ):
     """Run an AML/EOA pipeline search and wrap the best fitted pipeline into a ``ModelBundle``.
 
@@ -1429,6 +1630,13 @@ def fit_experiment_bundle(
     temporal_spec: Any = None
     design: Any = None
     temporal = _temporal_design(task_name, target, train_partition)
+    inline_frame_mode = (config or {}).get(FRAME_KEY) if isinstance(config, dict) else None
+    if FRAME_RAW in (frame_mode, inline_frame_mode) and temporal is not None:
+        raise bad_request(
+            "frame: 'raw' is not applicable to a temporal task: its generated "
+            "forecast design is numeric, so there is no raw categorical frame for "
+            "a frame-native encoder to consume."
+        )
     if temporal is not None:
         frame, design, temporal_builder, temporal_spec = temporal
         feature_columns = [column for column in frame.columns if column != target]
@@ -1452,6 +1660,23 @@ def fit_experiment_bundle(
     if strategy not in ("eoa", "exhaustive"):
         raise bad_request("strategy must be 'eoa' or 'exhaustive'")
     requested_config = config
+    # The "frame" directive is a property of the search space, so a direct
+    # caller may carry it inside `config` exactly like "stacking"; the router
+    # splits it out earlier (and already rejected an unusable space at submit
+    # time) and passes it explicitly. Both shapes are accepted, never silently
+    # combined.
+    config, inline_frame = split_frame_directive(config or {})
+    if frame_mode is not None and inline_frame is not None and frame_mode != inline_frame:
+        raise bad_request(
+            "Conflicting 'frame' directives: %r on the request and %r in the "
+            "search space." % (frame_mode, inline_frame)
+        )
+    frame_mode = frame_mode if frame_mode is not None else inline_frame
+    if frame_mode == FRAME_RAW and preset is not None:
+        raise bad_request(
+            "frame: 'raw' is only valid with an explicit search space; a preset "
+            "already owns its numeric preprocessing."
+        )
     config, stacking = extract_stacking(config or {})
     config = translate_legacy_penalty(config)
     parsed_config = {
@@ -1469,10 +1694,11 @@ def fit_experiment_bundle(
     # A preset encodes mixed-type data itself (fold-locally, see
     # _new_bundle); an explicit search space needs the columns named or every
     # candidate dies on the first string value. A temporal design is already
-    # numeric, so it never needs an encoder.
+    # numeric, so it never needs an encoder. A `frame: raw` space deliberately
+    # suppresses this step: its own first component is the encoder.
     cat_cols = (
         categorical_feature_columns(frame, feature_columns)
-        if preset is None and temporal is None
+        if preset is None and temporal is None and frame_mode != FRAME_RAW
         else []
     )
     cv_spec = get_stored_cv_spec(task_name)
@@ -1491,7 +1717,7 @@ def fit_experiment_bundle(
         cat_cols=cat_cols or None,
         resume=resume,
         length=length,
-        scoring=scoring,
+        scoring=resolve_search_scoring(scoring),
         check_point=str(checkpoint_dir) + "/",
         random_state=random_state,
         cv=cv if cv is not None else 3,
@@ -1502,8 +1728,10 @@ def fit_experiment_bundle(
         callbacks=[logs.trial_callback],
         n_jobs=n_jobs,
         time_limit=time_limit,
+        fit_timeout=fit_timeout,
         # Cooperative pause/cancel: checked between candidate evaluations.
         stop_check=control.stop_requested,
+        frame_native=is_frame_native if frame_mode == FRAME_RAW else None,
         **stacking,
     )
     if strategy == "eoa":
@@ -1570,6 +1798,7 @@ def fit_experiment_bundle(
             "kind": "automl_experiment",
             "preset": preset,
             "cat_cols": cat_cols or None,
+            "frame": frame_mode,
             "strategy": strategy,
             "search_space": requested_config,
             "length": length,
@@ -1653,6 +1882,13 @@ def fit_experiment_bundle(
         row = {"pipeline": list(entry["pipeline"]), "score": finite_or_none(-float(entry["score"]))}
         if entry.get("duration") is not None:
             row["duration"] = round(float(entry["duration"]), 4)
+        # A candidate the search rejected before any fold (the frame directive's
+        # first-step rule) carries its reason; a completed candidate carries none,
+        # so the row shape is unchanged for every other run.
+        if entry.get("errors"):
+            row["errors"] = [str(error) for error in entry["errors"]]
+        if entry.get("rule_rejected"):
+            row["rule_rejected"] = True
         evaluation_history.append(row)
     # The manifest was assembled before the search history existed; stamp its
     # digest now and keep the bundle's manifest block in sync with the record.
@@ -1701,6 +1937,8 @@ def fit_pipeline_bundle(
     resume=False,
     label=None,
     time_limit=None,
+    fit_timeout=None,
+    frame_mode=None,
 ):
     """Optimize one explicit pipeline structure and wrap the result into a ``ModelBundle``.
 
@@ -1710,10 +1948,26 @@ def fit_pipeline_bundle(
     parameters are given, and wrapped into a bundle. Estimators without any
     parameter spec fall back to plain cross-validated fitting.
 
+    ``frame="raw"`` suppresses the automatic one-hot encoder for a structure
+    whose first step is a frame-native transformer (the direct analogue of the
+    search-space directive; the Experiments page re-optimizes a raw-frame
+    pipeline through this path). The first step is validated against the same
+    roster the search uses.
+
     ``time_limit`` (seconds) bounds that surrogate search; ``None`` is unlimited.
     """
     if not seq or any(not isinstance(name, str) for name in seq):
         raise bad_request("seq must be a non-empty list of estimator class names")
+    config, inline_frame = split_frame_directive(
+        config or {}, require_frame_native=False
+    )
+    if frame_mode is not None and inline_frame is not None and frame_mode != inline_frame:
+        raise bad_request(
+            "Conflicting 'frame' directives: %r on the request and %r in the "
+            "search space." % (frame_mode, inline_frame)
+        )
+    frame_mode = frame_mode if frame_mode is not None else inline_frame
+    validate_frame_pipeline(seq, frame_mode)
 
     target, metadata = get_registered_target(task_name)
     validate_experiment_scoring(
@@ -1742,7 +1996,11 @@ def fit_pipeline_bundle(
         # Same reason as fit_experiment_bundle: pass the frame, not `.values`.
         X = frame[feature_columns]
         y = frame[target].values
-        cat_cols = categorical_feature_columns(frame, feature_columns) or None
+        cat_cols = (
+            None
+            if frame_mode == FRAME_RAW
+            else (categorical_feature_columns(frame, feature_columns) or None)
+        )
 
     config, stacking = extract_stacking(config)
     parsed_config = {
@@ -1760,13 +2018,15 @@ def fit_pipeline_bundle(
         length=len(seq),
         n_jobs=n_jobs,
         resume=resume,
-        scoring=scoring,
+        scoring=resolve_search_scoring(scoring),
         check_point=str(checkpoint_dir) + "/",
         random_state=random_state,
         cv=cv if cv is not None else 3,
         callbacks=[logs.trial_callback],
         time_limit=time_limit,
+        fit_timeout=fit_timeout,
         stop_check=control.stop_requested,
+        frame_native=is_frame_native if frame_mode == FRAME_RAW else None,
         **stacking,
     )
     # optimize_pipeline requires at least one surrogate regressor; a plain
@@ -1844,6 +2104,7 @@ def fit_pipeline_bundle(
         configuration={
             "kind": "pipeline_optimization",
             "pipeline": list(seq),
+            "frame": frame_mode,
             "search_space": config or {},
             "length": len(seq),
             "random_state": random_state,

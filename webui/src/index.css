@@ -186,6 +186,53 @@ textarea.mono { font-family: "JetBrains Mono", ui-monospace, monospace; font-siz
 .checkbox-row { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; font-size: 13.5px; }
 .checkbox-row input { width: auto; }
 
+/* A checkbox or radio is an inline control, not a text field. The global
+   `input { width: 100% }` and the pinned `.field input` height above otherwise
+   render it as a full-width white slab — measured on the Ensembles page before
+   this reset: 683 × 33 px for "register as candidate". Specificity here ties
+   with `.field input` and wins on source order, so it holds inside a `.field`
+   label too. */
+input[type="checkbox"], input[type="radio"] {
+  width: auto; height: auto; min-height: 0; flex: 0 0 auto;
+  margin: 0; accent-color: var(--accent);
+}
+
+/* ---------- optional stages (refinements) ---------- */
+/* One bordered block per optional stage, so a toggle and the settings it governs
+   stay physically attached. The previous layout put the three toggles in their
+   own column opposite a right-aligned row of controls, which read as three
+   unrelated forms and left the settings jammed against the card edge. */
+.refinement {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-soft);
+  padding: 10px 12px 0;
+}
+.refinement-head {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  margin-bottom: 10px; font-size: 13px; font-weight: 600; color: var(--text);
+  cursor: pointer;
+}
+.refinement-head input { flex: 0 0 auto; }
+.refinement-head .refinement-note { font-weight: 400; font-size: 12px; color: var(--muted); }
+/* An off stage keeps its settings visible but dimmed: hiding them made the form
+   jump as boxes were ticked and left no way to see what switching on would cost. */
+.refinement.off .refinement-body { opacity: 0.62; }
+.refinement-body { padding-left: 24px; padding-bottom: 2px; }
+.refinement-body .row { gap: 10px; }
+.refinement-body .row > .field:last-child { margin-right: 0; }
+.refinement-body .hint { margin: 0 0 10px; font-size: 11.5px; color: var(--muted); }
+.refinement-body .hint:first-child { margin-top: 2px; }
+
+/* Submit bar: the primary action plus the options that apply to the run as a
+   whole. `.row` would stretch the button (`.row > * { flex: 1 }`), so this is a
+   plain flex line. */
+.form-actions {
+  display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+  margin-top: 4px;
+}
+.form-actions > .checkbox-row { margin-bottom: 0; flex: 0 0 auto; }
+
 /* ---------- buttons & badges ---------- */
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 7px;

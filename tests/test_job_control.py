@@ -238,7 +238,54 @@ def test_interrupted_job_without_a_checkpoint_cannot_resume(client):
     job_manager._write(record)
     response = client.post("/api/jobs/%s/resume" % job_id)
     assert response.status_code == 409
-    assert "No EOA checkpoint" in response.json()["detail"]
+    # The refusal names what is missing; when the record carries a failure it also
+    # quotes it, so a run that never reached EOA is not confused with a lost file.
+    assert "no EOA checkpoint" in response.json()["detail"]
+
+
+def test_a_failed_job_without_a_checkpoint_says_resume_is_not_ready(client):
+    """The record must not advertise a resume the filesystem cannot support.
+
+    This is the shape of a job that died before EOA started (no dataset, a bad
+    preset): the saved request is there, the checkpoint never was. The UI used to
+    offer "Resume" and the click could only answer 409.
+    """
+    job_id = job_manager.submit(
+        "no-data-task", "experiment", _stoppable(seconds=0.05), metadata_factory=_resume_metadata
+    )
+    _wait(job_id)
+    record = job_manager.get(job_id)
+    assert record is not None
+    record["status"] = "failed"
+    record["error"] = "fastapi.exceptions.HTTPException: 404: No dataset registered for task 'no-data-task'"
+    job_manager._write(record)
+
+    payload = client.get("/api/jobs/%s" % job_id).json()
+    assert payload["resumable"] is True
+    assert payload["checkpoint_ready"] is False
+    assert payload["status"] == "failed"
+
+    checkpoint = settings.task_checkpoint_dir("no-data-task", job_id)
+    checkpoint.mkdir(parents=True, exist_ok=True)
+    (checkpoint / "search.eoa").write_text("{}")
+    assert client.get("/api/jobs/%s" % job_id).json()["checkpoint_ready"] is True
+
+
+def test_resume_without_a_checkpoint_quotes_the_recorded_failure(client):
+    job_id = job_manager.submit(
+        "no-data-task", "experiment", _stoppable(seconds=0.05), metadata_factory=_resume_metadata
+    )
+    _wait(job_id)
+    record = job_manager.get(job_id)
+    assert record is not None
+    record["status"] = "failed"
+    record["error"] = "fastapi.exceptions.HTTPException: 404: No dataset registered for task 'no-data-task'"
+    job_manager._write(record)
+    response = client.post("/api/jobs/%s/resume" % job_id)
+    assert response.status_code == 409
+    detail = response.json()["detail"]
+    assert "no EOA checkpoint" in detail
+    assert "No dataset registered for task 'no-data-task'" in detail
 
 
 def test_cancel_marks_the_job_cancelled_and_blocks_resume(client):
@@ -445,7 +492,13 @@ def test_optimize_pipeline_jobs_are_resumable(client):
     bundle = SimpleNamespace(model_version="stub-model", metrics={"train_score": 0.5})
     with patch.object(
         experiments_router, "fit_pipeline_bundle", return_value=bundle
-    ), patch.object(experiments_router, "save_bundle", return_value=Path("stub.bundle")):
+    ), patch.object(experiments_router, "save_bundle", return_value=Path("stub.bundle")), patch.object(
+        # Job bookkeeping, not dataset validation: the submit guard is exercised
+        # by tests/test_api_experiments.py.
+        experiments_router,
+        "require_registered_dataset",
+        return_value=None,
+    ):
         response = client.post(
             "/api/experiments/pipeline-task/optimize-pipeline",
             json={"seq": ["sklearn.tree.DecisionTreeClassifier"]},

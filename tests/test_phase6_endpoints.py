@@ -104,6 +104,11 @@ class TestPhase6JobEndpoints(unittest.TestCase):
 
         with patch.object(experiments_router, "fit_experiment_bundle", side_effect=fit), patch.object(
             experiments_router, "save_bundle", return_value=Path("resumed.bundle")
+        ), patch.object(
+            # Resume bookkeeping, not dataset validation (see test_api_experiments).
+            experiments_router,
+            "require_registered_dataset",
+            return_value=None,
         ):
             submitted = experiments_router.run_experiment("resume-task", body)
             failed = _wait_for_job(submitted["job_id"])
@@ -146,6 +151,14 @@ class TestPhase6JobEndpoints(unittest.TestCase):
                 "task_name": "resume-task",
                 "kind": "experiment",
                 "status": "failed",
+                # The failure that leaves no checkpoint: the run never got as far
+                # as EOA. The refusal must quote it instead of implying the file
+                # went missing.
+                "error": (
+                    "Traceback (most recent call last):\n"
+                    '  File "/app/api/training.py", line 607, in get_registered_target\n'
+                    "fastapi.exceptions.HTTPException: 404: No dataset registered for task 'Test'"
+                ),
                 "resume": {
                     "request": {"config": {}, "backend": "local"},
                     "checkpoint_job_id": checkpoint_id,
@@ -158,6 +171,7 @@ class TestPhase6JobEndpoints(unittest.TestCase):
             jobs_router.resume_job(job_id)
         self.assertEqual(ctx.exception.status_code, 409)
         self.assertIn("checkpoint", ctx.exception.detail)
+        self.assertIn("No dataset registered for task 'Test'", ctx.exception.detail)
 
     def test_resume_prevents_concurrent_use_of_the_same_checkpoint(self):
         checkpoint_id = "original-checkpoint"

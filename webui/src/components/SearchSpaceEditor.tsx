@@ -12,6 +12,7 @@ import type { CatalogComponent } from "../api/client";
 import { STACKING_COMPONENT } from "../api/client";
 import type { CardModel, ParamModel, SpaceModel } from "../lib/searchspace";
 import { allParamNames, cardFromCatalog } from "../lib/searchspace";
+import { isLibraryHidden, libraryLabel, useHiddenLibraries } from "../lib/componentLibraries";
 import { Badge } from "./ui";
 
 export interface SearchSpaceEditorProps {
@@ -27,9 +28,26 @@ const ROLE_LABEL: Record<CardModel["role"], string> = {
   sampler: "resampler",
 };
 
+/** Preprocessing steps that make a scale-sensitive estimator safe to fit. */
+const SCALER_FQNS = new Set([
+  "sklearn.preprocessing.StandardScaler",
+  "sklearn.preprocessing.MinMaxScaler",
+  "sklearn.preprocessing.RobustScaler",
+  "sklearn.preprocessing.MaxAbsScaler",
+  "sklearn.preprocessing.QuantileTransformer",
+  "sklearn.preprocessing.PowerTransformer",
+]);
+
 export default function SearchSpaceEditor(props: SearchSpaceEditorProps) {
   const { model, catalog, activeTask, onChange } = props;
+  const catalogRow = (fqn: string) => catalog?.find((row) => row.fqn === fqn);
+  const hasScalerBefore = (index: number) =>
+    model.cards.slice(0, index).some((card) => SCALER_FQNS.has(card.fqn));
   const [libFilter, setLibFilter] = useState("");
+  const [library, setLibrary] = useState("all");
+  // Settings → Component libraries hides a pack from this panel only; a card
+  // that already names one of its components keeps rendering and submitting.
+  const hiddenLibraries = useHiddenLibraries();
 
   const patchCard = (fqn: string, fn: (c: CardModel) => CardModel) =>
     onChange({ ...model, cards: model.cards.map((c) => (c.fqn === fqn ? fn(c) : c)) });
@@ -71,6 +89,11 @@ export default function SearchSpaceEditor(props: SearchSpaceEditorProps) {
     onChange({ ...model, forbidden: model.forbidden ? [...model.forbidden, row] : [row] });
   };
 
+  /** The directive is opaque JSON in the search-space model; read it defensively. */
+  const stackingDirective = model.stacking as
+    | { cv?: number; probs?: boolean; decision?: boolean; res?: boolean }
+    | null;
+
   const toggleStacking = () => {
     if (model.stacking != null) onChange({ ...model, stacking: null });
     else onChange({ ...model, stacking: { ...STACKING_COMPONENT.stacking } });
@@ -78,18 +101,31 @@ export default function SearchSpaceEditor(props: SearchSpaceEditorProps) {
 
   // ---- library panel -------------------------------------------------------
   const q = libFilter.trim().toLowerCase();
+  const visibleCatalog = useMemo(
+    () => (catalog ?? []).filter((row) => !isLibraryHidden(row.library ?? "", hiddenLibraries)),
+    [catalog, hiddenLibraries],
+  );
+  const libraryOptions = useMemo(
+    () =>
+      [...new Set(visibleCatalog.map((row) => row.library).filter((name): name is string => !!name))].sort(
+        (a, b) => libraryLabel(a).localeCompare(libraryLabel(b)),
+      ),
+    [visibleCatalog],
+  );
   const sections: Array<{ title: string; rows: CatalogComponent[] }> = useMemo(() => {
     if (!catalog) return [];
-    const match = (r: CatalogComponent) => !q || r.name.toLowerCase().includes(q) || r.fqn.toLowerCase().includes(q);
-    const estimators = catalog.filter((r) => r.role === "estimator" && r.task === activeTask && match(r));
-    const resamplers = activeTask === "classification" ? catalog.filter((r) => r.role === "sampler" && match(r)) : [];
-    const transformers = catalog.filter((r) => r.role === "transformer" && match(r));
+    const match = (r: CatalogComponent) =>
+      (library === "all" || r.library === library) &&
+      (!q || r.name.toLowerCase().includes(q) || r.fqn.toLowerCase().includes(q));
+    const estimators = visibleCatalog.filter((r) => r.role === "estimator" && r.task === activeTask && match(r));
+    const resamplers = activeTask === "classification" ? visibleCatalog.filter((r) => r.role === "sampler" && match(r)) : [];
+    const transformers = visibleCatalog.filter((r) => r.role === "transformer" && match(r));
     return [
       { title: "Estimators", rows: estimators },
       ...(resamplers.length ? [{ title: "Resamplers (classification)", rows: resamplers }] : []),
       { title: "Transformers", rows: transformers },
     ];
-  }, [catalog, q, activeTask]);
+  }, [catalog, visibleCatalog, q, activeTask, library]);
 
   const addedFqns = new Set(model.cards.map((c) => c.fqn));
   const nFree = model.cards.reduce(
@@ -105,6 +141,18 @@ export default function SearchSpaceEditor(props: SearchSpaceEditorProps) {
     <div className="ss-editor">
       {/* ---------------- library ---------------- */}
       <aside className="ss-library">
+        <select
+          value={library}
+          onChange={(e) => setLibrary(e.target.value)}
+          aria-label="Filter component library by pack"
+          title="Show only one component pack"
+          style={{ width: "100%", marginBottom: 8 }}
+        >
+          <option value="all">All component packs</option>
+          {libraryOptions.map((name) => (
+            <option key={name} value={name}>{libraryLabel(name)}</option>
+          ))}
+        </select>
         <input
           placeholder="Filter components…"
           value={libFilter}
@@ -136,7 +184,12 @@ export default function SearchSpaceEditor(props: SearchSpaceEditorProps) {
                           {row.preselected && <span title="Preselected for this problem type"> ★</span>}
                           {unavailable && <span className="ss-lib-badge"> needs install</span>}
                         </span>
-                        {row.description && <span className="ss-lib-desc">{row.description}</span>}
+                        {row.description && (
+                          <span className="ss-lib-desc">
+                            {row.library && row.library !== "sklearn" ? `${libraryLabel(row.library)} · ` : ""}
+                            {row.description}
+                          </span>
+                        )}
                         {unavailable && <span className="ss-lib-desc">{extraHint}</span>}
                       </span>
                       <button
@@ -186,6 +239,14 @@ export default function SearchSpaceEditor(props: SearchSpaceEditorProps) {
                 ✕
               </button>
             </div>
+
+            {catalogRow(card.fqn)?.requires_scaling && !hasScalerBefore(i) && (
+              <div className="warn-note" style={{ marginTop: 8 }}>
+                Scale-sensitive estimator: add <b>StandardScaler</b> before it. Presets
+                scale numerics automatically; a custom search space does not, and an
+                unscaled SVC can run for hours.
+              </div>
+            )}
 
             {card.known ? (
               Object.entries(card.params).map(([pname, pm]) => (
@@ -246,7 +307,26 @@ export default function SearchSpaceEditor(props: SearchSpaceEditorProps) {
             <input type="checkbox" checked={model.stacking != null} onChange={toggleStacking} /> Stacking (out-of-fold
             StackingEstimator wrappers)
           </label>
-          <div className="hint">A directive, not a pipeline step — configures the automatic stacking wrappers.</div>
+          <div className="hint">
+            {stackingDirective != null ? (
+              <>
+                On: every intermediate estimator is wrapped in a StackingEstimator, so each such step costs up to{" "}
+                {1 +
+                  Number(stackingDirective.cv ?? 5) *
+                    ["probs", "decision", "res"].filter(
+                      (k) => stackingDirective[k as "probs" | "decision" | "res"] === true,
+                    ).length}
+                × a plain fit. Turn it off for expensive estimators.
+              </>
+            ) : (
+              <>
+                Off: pipeline steps are fitted independently — no out-of-fold res/probs/decision features. A missing
+                directive means no stacking, so leaving this unticked is the cheap, reproducible choice.
+              </>
+            )}{" "}
+            The directive is stored with the run, not as a pipeline step (maximum pipeline length is set in Run
+            settings).
+          </div>
         </div>
 
         <div className="ss-summary hint ss-empty">

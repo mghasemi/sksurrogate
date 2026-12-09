@@ -133,6 +133,34 @@ const put = <T>(path: string, body?: unknown) => request<T>("PUT", path, body ??
 const patch = <T>(path: string, body?: unknown) => request<T>("PATCH", path, body ?? {});
 const del = <T>(path: string) => request<T>("DELETE", path);
 
+/**
+ * `multipart/form-data` POST with the same error contract as `request`.
+ *
+ * The `Content-Type` header is deliberately NOT set: the browser has to add the
+ * boundary itself, and setting it by hand makes FastAPI see a body it cannot
+ * parse. Cookie auth still applies, so `credentials: "include"` stays.
+ */
+async function requestForm<T>(path: string, form: FormData): Promise<T> {
+  const res = await fetch(`${base()}${path}`, {
+    method: "POST",
+    credentials: "include",
+    headers: Object.keys(authHeaders()).length ? authHeaders() : undefined,
+    body: form,
+  });
+  if (!res.ok) {
+    let detail = res.statusText;
+    try {
+      const data = (await res.json()) as { detail?: unknown };
+      if (typeof data.detail === "string") detail = data.detail;
+      else if (data.detail !== undefined) detail = JSON.stringify(data.detail);
+    } catch {
+      /* non-JSON error body */
+    }
+    throw new ApiError(res.status, `POST ${path} -> ${res.status}: ${detail}`, res.headers.get("X-Reason") ?? undefined);
+  }
+  return (await res.json()) as T;
+}
+
 /* ------------------------------------------------------------------ */
 /* Shared shapes                                                       */
 /* ------------------------------------------------------------------ */
@@ -168,6 +196,12 @@ export interface JobRecord {
   error: string | null;
   /** Present when the job can be resumed (saved request + checkpoint). */
   resumable?: boolean;
+  /**
+   * Whether the ``*.eoa`` checkpoint a resume needs is on disk. ``null`` means the
+   * job is still running (it may yet write one); ``false`` means resume can only
+   * answer 409, so the UI does not offer it.
+   */
+  checkpoint_ready?: boolean | null;
   /** Set while a stop request is pending / once it was honoured. */
   stop?: { mode: "pause" | "cancel"; requested_by?: string | null; requested_at?: string | null; stopped_at?: string | null };
   stop_requested_at?: string | null;
@@ -1507,6 +1541,55 @@ export async function findBestBundle(
 /* --- Phase 3.3 export & download ---------------------------------- */
 
 /**
+ * Admission report for an uploaded bundle (``POST /api/bundles/{task}/import``).
+ *
+ * ``written`` is false for a dry run; ``warnings`` carries the human-readable
+ * caveats (foreign task, dataset mismatch, dependency skew) that the dialog shows
+ * before the user confirms.
+ */
+export interface BundleImportReport {
+  task_name: string;
+  model_version: string;
+  origin_task: string | null;
+  origin_model_version: string | null;
+  origin_created_at: string | null;
+  model_class: string | null;
+  n_features: number | null;
+  temporal: boolean;
+  metrics: string[];
+  dataset_fingerprint: string | null;
+  integrity: { verified: boolean; sha256?: string; reason?: string } | null;
+  dependencies: Record<string, string>;
+  dependency_skew: Record<string, { bundle: string | null; server: string | null }>;
+  warnings: string[];
+  written: boolean;
+  dry_run: boolean;
+  path?: string;
+  sha256?: string;
+  imported_at?: string;
+}
+
+/**
+ * Upload a `.bundle` (+ optional manifest sidecar) into a task.
+ *
+ * A bundle is a pickle, so the server runs a preflight in a child process and
+ * enforces the admission policy; callers should first call this with
+ * `dryRun: true` to show the report, then again to commit.
+ */
+export const importBundle = (
+  task: string,
+  options: { file: File; sidecar?: File | null; version?: string; adoptTask?: boolean; dryRun?: boolean },
+) => {
+  const form = new FormData();
+  form.set("file", options.file);
+  if (options.sidecar) form.set("sidecar", options.sidecar);
+  form.set("version", options.version ?? "");
+  form.set("adopt_task", options.adoptTask ? "true" : "false");
+  form.set("dry_run", options.dryRun ? "true" : "false");
+  return requestForm<BundleImportReport>(`/api/bundles/${encodeURIComponent(task)}/import`, form);
+};
+
+/**
  * Absolute URL that streams the bundle as an MLflow-layout zip.
  *
  * Anchor downloads cannot carry the `X-API-Key` header, so the key is appended
@@ -2532,10 +2615,15 @@ export interface ParamSpec {
   depends_on?: Record<string, unknown[]>;
 }
 
-/** A search-space entry: a range spec, or a scalar under the reserved "stacking" directive. */
+/** A search-space entry: a range spec, or a scalar under a reserved directive. */
 export type ParamValue = ParamSpec | boolean | number | null;
 
-export type SearchSpace = Record<string, Record<string, ParamValue>>;
+/**
+ * A search-space document. Estimator FQNs map to parameter specs; the reserved
+ * `"stacking"` and `"frame"` directives are configuration switches, so their
+ * values are not parameter maps (`"frame": "raw"`).
+ */
+export type SearchSpace = Record<string, Record<string, ParamValue> | string>;
 
 /**
  * Reserved search-space key configuring the automatic ``StackingEstimator``
@@ -2583,8 +2671,13 @@ export interface RunExperimentRequest {
   label?: string | null;
   /** Wall-clock budget for the run in seconds: the search stops itself at this
    *  limit and keeps its best result, and the job is terminated at twice the
-   *  limit. Empty/omitted means the server default. */
+   *  limit. Empty/omitted means the server default. This is the *whole run*,
+   *  not one fit. */
   time_limit_s?: number | null;
+  /** Per-candidate wall-clock cap in seconds for the cross-validation batch.
+   *  A candidate that exceeds it is recorded as `timed_out` and the search
+   *  continues. `0`/`null` disables; the API default is 300. */
+  fit_timeout_s?: number | null;
 }
 
 export interface ExperimentTopPipeline {
@@ -3125,12 +3218,20 @@ export interface CatalogComponent {
   /** Rows seeding the editor on first open for their task (D6). */
   preselected?: boolean;
   /**
+   * Pack the row belongs to (`sklearn`, `xgboost`, `lego`, `feature-engine`, …).
+   * The editor groups/filters by it and the Settings page stores the hidden set;
+   * the browser never derives it from the class name.
+   */
+  library?: string;
+  /**
    * False when the row's optional backend (xgboost, lightgbm, rgf, ...) is not
    * installed in this environment; the editor disables "Add" for such rows.
    */
   available?: boolean;
   /** The `pip install "sksurrogate[…]"` extra that provides the row, if any. */
   install_extra?: string | null;
+  /** True for estimators whose distance/kernel is meaningless on raw scales. */
+  requires_scaling?: boolean;
 }
 
 export interface ComponentsResponse {

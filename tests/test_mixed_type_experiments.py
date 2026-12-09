@@ -29,6 +29,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 from api.config import settings  # noqa: E402
 from api.main import app  # noqa: E402
 from SKSurrogate import load_bundle  # noqa: E402
+from SKSurrogate.dtypes import TEXT_DTYPE_TOKENS  # noqa: E402
 from SKSurrogate.DataProcess import (  # noqa: E402
     ArrayAsFrame,
     FoldLocalDataPreprocessor,
@@ -334,3 +335,163 @@ def test_nested_cv_accepts_a_bundle_that_already_encodes(client):
     result = record["result"]
     assert 0.0 <= result["mean_outer_score"] <= 1.0
     assert len(result["fold_metrics"]) == 2
+
+
+# --------------------------------------------------------------------------- #
+# frame: raw — feature-engine's categorical encoders
+# --------------------------------------------------------------------------- #
+
+_MEAN_ENCODER = "feature_engine.encoding.mean_encoding.MeanEncoder"
+_LOGISTIC = "sklearn.linear_model.LogisticRegression"
+
+
+def _raw_frame_body(extra=None):
+    config = {
+        "frame": "raw",
+        _MEAN_ENCODER: {"smoothing": {"type": "real", "low": 0.0, "high": 2.0}},
+        _LOGISTIC: {"C": {"type": "real", "low": 0.1, "high": 5.0}},
+    }
+    body = {
+        "config": config,
+        "strategy": "exhaustive",
+        "surrogate_estimator": "gpr",
+        "surrogate_itrs": 4,
+        "surrogate_min_random_evals": 2,
+        "length": 2,
+        "scoring": "accuracy",
+        "random_state": 0,
+    }
+    if extra:
+        body.update(extra)
+    return body
+
+
+def test_raw_frame_search_runs_the_encoder_and_serves_the_raw_column(client):
+    """The directive's full contract: search, bundle schema, serving round-trip.
+
+    A raw-frame pipeline is only worth shipping if the resulting bundle still
+    accepts the *raw* categorical column: the encoder is its first step, so a
+    schema that lost the column would silently drop the model's only input.
+    """
+    pytest.importorskip("feature_engine")
+    frame = _register_mixed(client, "rawframe")
+    job = client.post("/api/experiments/rawframe/run", json=_raw_frame_body()).json()["job_id"]
+    record = _wait(client, job)
+    assert record["status"] == "completed", record.get("error")
+    result = record["result"]
+    assert result["top_pipelines"], result
+    assert result["top_pipelines"][0]["pipeline"][0] == _MEAN_ENCODER
+    assert result["train_score"] is not None
+
+    bundle = load_bundle(
+        settings.task_bundles_dir("rawframe") / (result["model_version"] + ".bundle")
+    )
+    # Serving contract: the bundle schema keeps the raw categorical column. The
+    # dtype token is pandas' own spelling for a text column — ``object``/``string``
+    # on pandas 2, ``str`` on pandas 3 — so assert the class, not the spelling
+    # (SKSurrogate.dtypes owns the mapping).
+    assert "surname" in bundle.schema
+    assert bundle.schema["surname"]["dtype"] in TEXT_DTYPE_TOKENS
+    record_metadata = bundle.metadata["reproducibility"]
+    assert record_metadata["configuration"]["frame"] == "raw"
+    assert record_metadata["configuration"]["cat_cols"] is None
+    steps = [step.__class__.__name__ for _, step in bundle.model.steps]
+    assert "MeanEncoder" in steps, steps
+
+    # Both input shapes work: the frame, and the positional array through
+    # ArrayAsFrame (fronted by frame_tolerant).
+    features = frame[[column for column in frame.columns if column != "y"]]
+    assert np.array_equal(bundle.model.predict(features), bundle.model.predict(features.to_numpy()))
+
+    response = client.post(
+        "/api/inference/rawframe/predict",
+        json={
+            "model_version": result["model_version"],
+            "rows": json.loads(features.head(3).to_json(orient="records")),
+        },
+    )
+    assert response.status_code == 200, response.text
+    assert len(response.json()["predictions"]) == 3
+
+
+def test_without_the_directive_the_same_encoder_candidate_is_invalid(client):
+    """Directive off is the historical path: the automatic one-hot wins.
+
+    This is the load-bearing contrast — not a cosmetic flag. The encoder row
+    exists in both runs; only the directive makes it a legal first step.
+    """
+    pytest.importorskip("feature_engine")
+    _register_mixed(client, "rawcontrast")
+    body = _raw_frame_body()
+    body["config"] = {key: value for key, value in body["config"].items() if key != "frame"}
+    job = client.post("/api/experiments/rawcontrast/run", json=body).json()["job_id"]
+    record = _wait(client, job)
+    assert record["status"] == "completed", record.get("error")
+    result = record["result"]
+    assert result["top_pipelines"][0]["pipeline"] == [_LOGISTIC]
+
+    encoder_rows = [
+        row for row in result["evaluation_history"] if row["pipeline"][0] == _MEAN_ENCODER
+    ]
+    assert encoder_rows
+    assert encoder_rows[0]["score"] is None
+    # Without the directive the API one-hot encodes, so the encoder's own error
+    # is feature-engine's "no categorical variables left".
+    assert "No categorical variables found" in " ".join(encoder_rows[0].get("errors") or [])
+
+
+def test_raw_frame_without_an_encoder_is_a_400_and_creates_no_job(client):
+    _register_mixed(client, "rawbad")
+    response = client.post(
+        "/api/experiments/rawbad/run",
+        json={"config": {"frame": "raw", _LOGISTIC: {}}, "strategy": "exhaustive"},
+    )
+    assert response.status_code == 400, response.text
+    detail = response.json()["detail"]
+    assert "frame-native" in detail
+    assert _MEAN_ENCODER in detail  # names a concrete remedy component
+
+    jobs = [
+        job
+        for job in client.get("/api/jobs").json()["jobs"]
+        if job["task_name"] == "rawbad"
+    ]
+    assert jobs == []
+
+
+def test_unknown_frame_directive_value_is_rejected(client):
+    _register_mixed(client, "rawtypo")
+    response = client.post(
+        "/api/experiments/rawtypo/run",
+        json={"config": {"frame": "rw", _MEAN_ENCODER: {}, _LOGISTIC: {}}},
+    )
+    assert response.status_code == 400, response.text
+    assert "accepts only" in response.json()["detail"]
+
+
+def test_optimize_pipeline_can_reoptimize_a_raw_frame_structure(client):
+    """The Top-pipelines 'optimize' action reuses the encoder-first structure."""
+    pytest.importorskip("feature_engine")
+    _register_mixed(client, "rawopt")
+    job = (
+        client.post(
+            "/api/experiments/rawopt/optimize-pipeline",
+            json={
+                "seq": [_MEAN_ENCODER, _LOGISTIC],
+                "config": {"frame": "raw"},
+                "scoring": "accuracy",
+            },
+        )
+        .json()["job_id"]
+    )
+    record = _wait(client, job)
+    assert record["status"] == "completed", record.get("error")
+    assert record["result"]["pipeline"][0] == _MEAN_ENCODER
+
+    # A numeric-first structure under the directive is refused at submit time.
+    response = client.post(
+        "/api/experiments/rawopt/optimize-pipeline",
+        json={"seq": [_LOGISTIC], "config": {"frame": "raw"}},
+    )
+    assert response.status_code == 400
+    assert "frame-native" in response.json()["detail"]

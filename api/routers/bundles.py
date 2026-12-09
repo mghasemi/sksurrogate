@@ -18,22 +18,65 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, File, Form, UploadFile
 from pydantic import BaseModel
 from sklearn.base import is_classifier
 from starlette.responses import FileResponse, Response
 
 from SKSurrogate import ModelBundle, export_mlflow, load_bundle, save_bundle, verify_bundle
 
+from .. import auth
+from ..bundle_import import import_bundle as admit_bundle
 from ..config import settings
 from ..safety import safe_segment
-from ..deps import bad_request, bundle_summary, finite_or_none, not_found, open_tracker, task_access
-from ..partitions import resolve_optional_partition, resolve_partition
+from ..deps import (
+    bad_request,
+    bundle_summary,
+    finite_or_none,
+    not_found,
+    open_tracker,
+    require_admin,
+    task_access,
+)
 from ..partitions import resolve_optional_partition, resolve_partition
 from ..problem_type import declared_problem_type
 from ..training import BASELINE_ESTIMATORS, fit_baseline_bundle, get_registered_target, load_partition
+from ..uploads import read_upload
 
 router = APIRouter(prefix="/api/bundles", tags=["bundles"], dependencies=[Depends(task_access)])
+
+
+@router.post("/{task_name}/import")
+async def import_bundle_route(
+    task_name: str,
+    file: UploadFile = File(...),
+    sidecar: UploadFile | None = File(None),
+    version: str = Form(""),
+    adopt_task: bool = Form(False),
+    dry_run: bool = Form(False),
+    principal: auth.Principal = Depends(require_admin()),
+):
+    """Admit an uploaded ``.bundle`` into a task (administrators only).
+
+    ``dry_run=true`` runs every check and returns the admission report without
+    writing anything, which is what the Model Bundles dialog shows before the
+    user confirms. A bundle is a pickle: see :mod:`api.bundle_import` for the
+    containment and the policy (task mismatch, version collisions, provenance).
+    """
+    payload = await read_upload(file, label="model bundle")
+    sidecar_bytes = None
+    if sidecar is not None:
+        sidecar_bytes = await read_upload(sidecar, label="bundle manifest sidecar")
+    return admit_bundle(
+        task_name,
+        payload,
+        sidecar=sidecar_bytes,
+        requested_version=(version or "").strip() or None,
+        adopt_task=bool(adopt_task),
+        dry_run=bool(dry_run),
+        source_filename=file.filename,
+        actor=principal.username or principal.source,
+    )
 
 
 class TrainBaselineRequest(BaseModel):
@@ -296,18 +339,23 @@ _METRIC_SCOPE = {
 
 
 def _rank_bundles_by_metric(task_name: str, metric: str):
-    """Best ``(value, model_version)`` among the task's bundle files for one metric, or ``(None, None)``.
+    """Best ``(value, model_version, imported)`` among the task's bundle files, or ``(None, None, False)``.
 
     Bundles created through this API store their metrics on the bundle file
     itself (``score`` for baselines, ``train_score`` for experiments, pooled
     ``mae``/``rmse``/… after a backtest), so a scan over the stored files is the
     primary source. Error metrics rank by the minimum; scores by the maximum.
+
+    An imported bundle is still rankable — it is a model this task can serve —
+    but the flag travels with the winner so the caller can say that the number
+    was measured somewhere else. Dropping imports instead would make a faithful
+    transfer silently invisible.
     """
     bundles_dir = settings.task_bundles_dir(task_name)
     if not bundles_dir.exists():
-        return None, None
+        return None, None, False
     lower_is_better = metric in _LOWER_IS_BETTER
-    candidates: list[tuple[float, str]] = []
+    candidates: list[tuple[float, str, bool]] = []
     for path in sorted(bundles_dir.glob("*.bundle")):
         try:
             bundle = load_bundle(path, strict_dependencies=False)
@@ -315,9 +363,10 @@ def _rank_bundles_by_metric(task_name: str, metric: str):
             continue  # unreadable/corrupt file — skip rather than fail the scan
         value = finite_or_none((bundle.metrics or {}).get(metric))
         if value is not None:
-            candidates.append((value, path.stem))
+            imported = bool((bundle.metadata or {}).get("import"))
+            candidates.append((value, path.stem, imported))
     if not candidates:
-        return None, None
+        return None, None, False
     better = min if lower_is_better else max
     return better(candidates, key=lambda item: item[0])
 
@@ -360,10 +409,14 @@ def best_bundle(task_name: str, metric: str = "score"):
         raise bad_request("At least one metric name must be provided")
 
     for name in metrics:
-        best_value, best_version = _rank_bundles_by_metric(task_name, name)
+        best_value, best_version, imported = _rank_bundles_by_metric(task_name, name)
         if best_version is None:
             best_value, best_version = _rank_logged_models_by_metric(task_name, name)
+            imported = False
         if best_version is not None:
+            scope = _METRIC_SCOPE.get(name, "stored bundle metric")
+            if imported:
+                scope = "%s; measured when the bundle was trained elsewhere and imported" % scope
             return {
                 "task_name": task_name,
                 "metric": name,
@@ -373,7 +426,8 @@ def best_bundle(task_name: str, metric: str = "score"):
                 # Direction and the measured population, so a caller cannot read a
                 # training-row winner as "the best model".
                 "direction": "lower" if name in _LOWER_IS_BETTER else "higher",
-                "scope": _METRIC_SCOPE.get(name, "stored bundle metric"),
+                "scope": scope,
+                "imported": imported,
             }
 
     raise not_found(

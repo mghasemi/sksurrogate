@@ -27,8 +27,11 @@ from ..training import (
     SURROGATE_SAMPLERS,
     fit_experiment_bundle,
     fit_pipeline_bundle,
+    require_registered_dataset,
     scoring_display,
+    split_frame_directive,
     standard_scoring_options,
+    validate_frame_pipeline,
 )
 
 router = APIRouter(prefix="/api/experiments", tags=["experiments"], dependencies=[Depends(task_access)])
@@ -43,15 +46,25 @@ class ParamSpec(BaseModel):
 
 
 #: A search-space entry is either a range spec or a plain scalar — the latter only
-#: appears under the reserved ``"stacking"`` directive (see ``api.training``).
+#: appears under the reserved ``"stacking"`` directive (see ``api.training``). The
+#: ``str`` arm is the reserved ``"frame": "raw"`` directive, a configuration
+#: switch rather than a pipeline component.
 ParamValue = ParamSpec | bool | int | None
-SearchSpace = dict[str, dict[str, ParamValue]]
+SearchSpace = dict[str, dict[str, ParamValue] | str]
+
+
+#: Reserved top-level keys that configure the run rather than naming a
+#: pipeline component. They round-trip through the request unchanged.
+_DIRECTIVE_KEYS = {"stacking", "frame"}
 
 
 def _dump_config(config):
     """Turn validated request config values back into plain JSON (specs or scalars)."""
     dumped = {}
     for estimator, params in (config or {}).items():
+        if estimator in _DIRECTIVE_KEYS or not isinstance(params, dict):
+            dumped[estimator] = params
+            continue
         row = {}
         for name, spec in params.items():
             row[name] = spec.model_dump(exclude_none=True) if isinstance(spec, BaseModel) else spec
@@ -90,6 +103,13 @@ class RunExperimentRequest(BaseModel):
     #: which leaves room for the final refit and bundle write. A budget is the
     #: only way to bound a candidate whose fit never returns.
     time_limit_s: int | None = Field(default=None, gt=0)
+    #: Per-candidate wall-clock cap, in seconds (0/None disables it). The
+    #: candidate's cross-validation fits run in joblib workers; when the batch
+    #: exceeds this cap those workers are terminated, the candidate is recorded
+    #: as ``timed_out`` and the search continues. This is what keeps one
+    #: pathological fit (an ill-conditioned SVC, a non-converging solver) from
+    #: consuming the whole job budget.
+    fit_timeout_s: int | None = Field(default=300, ge=0)
 
     @model_validator(mode="before")
     @classmethod
@@ -234,7 +254,13 @@ def submit_experiment(task_name, body, *, checkpoint_job_id=None, run_id=None):
             "unknown surrogate sampling: %s (choose from %s)"
             % (body.surrogate_sampling, ", ".join(SURROGATE_SAMPLERS))
         )
-    config = _dump_config(body.config) if body.config else None
+    # Split the reserved "frame" directive before the search space is parsed: it
+    # switches the automatic one-hot encoder off and requires a frame-native first
+    # step. Validating here (before a job exists) is the difference between a 400
+    # that names the missing encoder and a job whose every candidate dies on a
+    # dtype error.
+    search_space, frame_mode = split_frame_directive(_dump_config(body.config) if body.config else {})
+    config = search_space or None
     # Quick start without an explicit preset follows the task's declared problem
     # type, so a regression task no longer silently runs a classification search.
     # An explicitly supplied config — even ``{}`` — is the caller's choice and is
@@ -252,6 +278,7 @@ def submit_experiment(task_name, body, *, checkpoint_job_id=None, run_id=None):
                 ),
             )
 
+    require_registered_dataset(task_name)
     train_partition = resolve_partition(task_name, body.train_partition)
 
     def make_job(job_id):
@@ -279,6 +306,8 @@ def submit_experiment(task_name, body, *, checkpoint_job_id=None, run_id=None):
                 resume=checkpoint_job_id is not None,
                 label=body.label,
                 time_limit=body.time_limit_s,
+                fit_timeout=body.fit_timeout_s,
+                frame_mode=frame_mode,
             )
             bundles_dir = settings.task_bundles_dir(task_name)
             bundles_dir.mkdir(parents=True, exist_ok=True)
@@ -381,6 +410,8 @@ class OptimizePipelineRequest(BaseModel):
     label: str | None = None  # optional human name for the job and its bundle
     #: Wall-clock budget for the run, in seconds; see ``RunExperimentRequest``.
     time_limit_s: int | None = Field(default=None, gt=0)
+    #: Per-candidate wall-clock cap; see ``RunExperimentRequest.fit_timeout_s``.
+    fit_timeout_s: int | None = Field(default=300, ge=0)
 
 
 @router.post("/{task_name}/optimize-pipeline")
@@ -398,7 +429,12 @@ def submit_optimize_pipeline(task_name, body, *, checkpoint_job_id=None, run_id=
     """
     if not body.seq:
         raise bad_request("seq must name at least one component")
-    config = _dump_config(body.config)
+    require_registered_dataset(task_name)
+    search_space, frame_mode = split_frame_directive(
+        _dump_config(body.config), require_frame_native=False
+    )
+    config = search_space or None
+    validate_frame_pipeline(body.seq, frame_mode)
     effective_run_id = run_id or body.run_id
     train_partition = resolve_partition(task_name, body.train_partition)
     # ``accuracy`` on a regression target makes every fold raise, and the caller
@@ -423,6 +459,8 @@ def submit_optimize_pipeline(task_name, body, *, checkpoint_job_id=None, run_id=
                 resume=checkpoint_job_id is not None,
                 label=body.label,
                 time_limit=body.time_limit_s,
+                fit_timeout=body.fit_timeout_s,
+                frame_mode=frame_mode,
             )
             bundles_dir = settings.task_bundles_dir(task_name)
             bundles_dir.mkdir(parents=True, exist_ok=True)

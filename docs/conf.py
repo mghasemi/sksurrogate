@@ -166,7 +166,17 @@ latex_elements = {
 
     # Additional stuff for the LaTeX preamble.
     #
-    # 'preamble': '',
+    # Sphinx caps every image at \textheight (\spx@image@maxheight), which
+    # leaves no room for the caption below it: tall screenshots then produce
+    # "Float too large for page by <caption height>" and the caption lands
+    # outside the text block. Cap at 0.82\textheight instead so every figure
+    # fits together with its caption. Override via \AtBeginDocument because
+    # sphinxlatexgraphics.sty resets the dimension there.
+    'preamble': r"""
+\makeatletter
+\AtBeginDocument{\setlength{\spx@image@maxheight}{0.82\textheight}}
+\makeatother
+""",
 
     # Latex figure (float) alignment
     #

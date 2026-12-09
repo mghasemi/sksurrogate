@@ -83,6 +83,22 @@ def test_config_and_preset_are_exclusive(client):
     assert client.post("/api/experiments/t/run", json={}).status_code == 422
 
 
+def test_run_refuses_a_task_without_a_dataset(client):
+    """The 404 must arrive on the request, not inside a job that then dies.
+
+    A job created for an unregistered task failed at ``get_registered_target``
+    before EOA wrote a checkpoint, so the only trace was a log line and a
+    "resume" that answered "no EOA checkpoint". Nothing is enqueued now.
+    """
+    body = {"preset": "classification", "strategy": "exhaustive", "length": 1}
+    response = client.post("/api/experiments/ghost/run", json=body)
+    assert response.status_code == 404, response.text
+    assert "No dataset registered for task 'ghost'" in response.json()["detail"]
+    assert [job for job in client.get("/api/jobs").json()["jobs"] if job["task_name"] == "ghost"] == []
+    # No task directory is created as a side effect of the rejected request.
+    assert not settings.mltrace_db_path("ghost").exists()
+
+
 def test_preset_run_produces_bundle(client):
     _register(client, "quick")
     body = {"preset": "classification", "strategy": "exhaustive", "length": 1, "random_state": 0}
@@ -455,6 +471,74 @@ def test_scoring_display_covers_metrics_outside_the_curated_list():
     assert scoring_display(None)["label"] == "Score"
 
 
+def test_confusion_rate_metrics_are_offered_with_their_direction(client):
+    """The four binary rates must say which way they run.
+
+    scikit-lego 0.9.10 dropped the old false/true-rate helpers, so these are
+    project-defined; the direction is stored in the payload because a name like
+    ``false_positive_rate`` carries no ``neg_`` prefix to infer it from.
+    """
+    groups = client.get("/api/experiments/scoring-options").json()["groups"]
+    by_name = {option["value"]: option for group in groups for option in group["options"]}
+    for name, higher in (
+        ("false_positive_rate", False),
+        ("false_negative_rate", False),
+        ("true_positive_rate", True),
+        ("true_negative_rate", True),
+    ):
+        assert name in by_name, name
+        assert by_name[name]["higher_is_better"] is higher, name
+    # The historical convention stays readable on the same payload.
+    assert by_name["accuracy"]["higher_is_better"] is True
+    assert by_name["neg_root_mean_squared_error"]["higher_is_better"] is False
+
+
+def test_confusion_rate_scorers_carry_the_make_scorer_sign():
+    """A lower-is-better rate is negated for the search, never for the display."""
+    from api.training import build_custom_scorer, scoring_display
+    from SKSurrogate.scoring import false_positive_rate, true_negative_rate
+
+    y_true = [0, 0, 1, 1]
+    y_pred = [0, 1, 1, 1]
+    assert false_positive_rate(y_true, y_pred) == 0.5
+    assert true_negative_rate(y_true, y_pred) == 0.5
+
+    fpr_scorer, fpr_higher = build_custom_scorer("false_positive_rate")
+    tnr_scorer, tnr_higher = build_custom_scorer("true_negative_rate")
+    assert fpr_higher is False and tnr_higher is True
+    # make_scorer's _sign is what the search maximizes: -1 means lower is better.
+    assert fpr_scorer._sign == -1 and tnr_scorer._sign == 1
+    assert scoring_display("false_positive_rate")["higher_is_better"] is False
+    assert scoring_display("true_positive_rate")["higher_is_better"] is True
+
+    # A multi-class target is refused instead of silently reporting one class.
+    import pytest as _pytest
+
+    with _pytest.raises(ValueError, match="binary"):
+        false_positive_rate([0, 1, 2], [0, 1, 1])
+
+
+def test_a_run_scored_by_false_positive_rate_completes(client):
+    """The search consumes the custom scorer object, not the bare name."""
+    _register(client, "fprrun")
+    body = {
+        "preset": "classification",
+        "strategy": "exhaustive",
+        "surrogate_itrs": 4,
+        "surrogate_min_random_evals": 2,
+        "length": 1,
+        "scoring": "false_positive_rate",
+        "random_state": 0,
+    }
+    job = client.post("/api/experiments/fprrun/run", json=body).json()["job_id"]
+    record = _wait(client, job)
+    assert record["status"] == "completed", record.get("error")
+    result = record["result"]
+    assert result["scoring"] == "false_positive_rate"
+    assert result["score_metric"]["higher_is_better"] is False
+    assert result["train_score"] is not None
+
+
 def test_optimize_pipeline_without_a_scorer_uses_the_task_family(client):
     """Omitting ``scoring`` must not fall back to a classification default.
 
@@ -508,16 +592,50 @@ def test_components_endpoint_shape(client):
             "description",
             "params",
             "preselected",
+            "library",
             "available",
             "install_extra",
+            "frame_native",
+            "requires_scaling",
         }
         assert row["role"] in ("estimator", "transformer", "sampler")
+        # Every row names its pack so the editor can group/filter by library and
+        # Settings can hide one wholesale; the field is never derived in the
+        # browser from the class name.
+        assert row["library"], row["fqn"]
         if row["role"] == "transformer":
             assert "task" not in row
         else:  # estimator or sampler rows are task-tagged (samplers: classification only)
             assert row.get("task") in ("classification", "regression")
         for spec in row["params"].values():
             assert spec["type"] in ("real", "integer", "categorical")
+
+
+def test_catalog_row_total_is_pinned(client):
+    """The catalog's size is a pin, not a coincidence.
+
+    29 core rows + 15 feature-engine numeric transformers + 10 encoders/imputers
+    + 14 scikit-lego rows. Adding a row means updating this number *and* the
+    per-library lists above, so a dropped row cannot pass silently.
+    """
+    rows = client.get("/api/experiments/components").json()["components"]
+    assert len(rows) == 68
+
+
+def test_scale_sensitive_estimators_are_flagged(client):
+    """The visual editor's "add a scaler" warning is driven by this flag.
+
+    SVC on raw features is the concrete failure: ``gamma="scale"`` sees a
+    variance dominated by ``Balance``/``EstimatedSalary`` and libsvm can run for
+    hours. The flag makes the missing scaler visible before submission.
+    """
+    rows = {
+        row["fqn"]: row
+        for row in client.get("/api/experiments/components").json()["components"]
+    }
+    assert rows["sklearn.svm.SVC"]["requires_scaling"] is True
+    assert rows["sklearn.svm.SVR"]["requires_scaling"] is True
+    assert "sklearn.preprocessing.StandardScaler" in rows
 
 
 def test_components_endpoint_reports_backend_availability(client, monkeypatch):
@@ -597,12 +715,193 @@ def test_components_split_by_task(client):
     rows = client.get("/api/experiments/components").json()["components"]
     clf = [r for r in rows if r.get("task") == "classification"]
     reg = [r for r in rows if r.get("task") == "regression"]
-    # exact curated counts: 8 classifiers + 3 samplers, 8 regressors
-    assert len(clf) == 11 and len(reg) == 8
+    # exact curated counts: 13 classifiers (9 sklearn/boosting + 4 scikit-lego)
+    # + 3 samplers, 14 regressors (9 + 5 scikit-lego). Adding a row to the
+    # catalog means updating these two numbers *and* the row-presence test.
+    assert len(clf) == 16 and len(reg) == 14
     # a classifier FQN must never appear under regression (and vice versa)
     clf_names = {r["fqn"] for r in clf if r["role"] == "estimator"}
     reg_names = {r["fqn"] for r in reg}
     assert not (clf_names & reg_names)
+
+
+def test_catalog_has_tabicl_rows():
+    """TabICLv2 ships as two ordinary estimator rows, not a special case.
+
+    Both FQNs are top-level attributes of the installed ``tabicl`` package; the
+    catalog splits on dots, so the module root is ``tabicl`` and the row still
+    resolves through the optional-deps machinery.
+    """
+    from typing import Any
+
+    from api.experiment_catalog import EXPERIMENT_COMPONENTS
+
+    rows: list[dict[str, Any]] = EXPERIMENT_COMPONENTS
+    by_fqn = {row["fqn"]: row for row in rows}
+    clf = by_fqn["tabicl.TabICLClassifier"]
+    reg = by_fqn["tabicl.TabICLRegressor"]
+
+    assert clf["role"] == "estimator" and clf["task"] == "classification"
+    assert reg["role"] == "estimator" and reg["task"] == "regression"
+    for row in (clf, reg):
+        # A foundation model is opt-in: the RF/ExtraTrees defaults stay untouched.
+        assert row["preselected"] is False
+        assert "n_estimators" in row["params"]
+        assert "feat_shuffle_method" in row["params"]
+        # The description carries the shipped caps (300-100K rows, <=2K features,
+        # pretrained 300-48K rows / 2-100 cols) so a user can tell before a first
+        # fit that tiny data or very wide tables are out of the pretrained regime.
+        assert "TabICLv2" in row["description"]
+        assert "300-100K" in row["description"]
+        assert "2K" in row["description"]
+        assert "300-48K" in row["description"]
+        assert "2-100" in row["description"]
+        assert "[tabicl]" in row["description"]
+
+    # The classifier adds the two class-probability axes; the regressor does not.
+    assert clf["params"]["softmax_temperature"] == {"type": "real", "low": 0.3, "high": 2.0}
+    assert clf["params"]["class_shuffle_method"]["items"] == ["none", "shift", "random", "latin"]
+    assert "softmax_temperature" not in reg["params"]
+    assert "class_shuffle_method" not in reg["params"]
+    # boolean / device / path knobs stay out of the search space (Raw mode).
+    # batch_size (int|None) is convertible but is a memory knob, not a tuning
+    # axis, so the curated rows keep it out too.
+    for row in (clf, reg):
+        assert not ({"batch_size", "device", "model_path", "use_amp", "kv_cache"} & set(row["params"]))
+
+
+def test_tabicl_rows_unavailable_without_extra(monkeypatch):
+    """tabicl is not installed in the test venv: the rows must say so, and how."""
+    import api.experiment_catalog as catalog
+
+    real = catalog.is_available
+    monkeypatch.setattr(
+        catalog, "is_available", lambda module: False if module == "tabicl" else real(module)
+    )
+    by_fqn = {row["fqn"]: row for row in catalog.annotate_availability()}
+    for fqn in ("tabicl.TabICLClassifier", "tabicl.TabICLRegressor"):
+        assert by_fqn[fqn]["available"] is False
+        assert by_fqn[fqn]["install_extra"] == "tabicl"
+    # The annotation does not leak onto other rows.
+    assert by_fqn["sklearn.linear_model.LogisticRegression"]["available"] is True
+
+
+def test_catalog_validates_with_tabicl():
+    from api.experiment_catalog import validate_catalog
+
+    assert validate_catalog() == []
+
+
+#: The optional packs added for the visual editor's library filter: one tuple per
+#: row, (fqn, library, role, task). This list is the pin behind
+#: ``test_components_split_by_task``'s counts, so a dropped or re-tagged row
+#: fails here by name.
+COMPONENT_PACK_ROWS = (
+    # feature-engine: numeric imputers, transforms, discretisers and selectors.
+    ("feature_engine.imputation.mean_median.MeanMedianImputer", "feature-engine", "transformer", None),
+    ("feature_engine.imputation.arbitrary_number.ArbitraryNumberImputer", "feature-engine", "transformer", None),
+    ("feature_engine.imputation.missing_indicator.AddMissingIndicator", "feature-engine", "transformer", None),
+    ("feature_engine.outliers.winsorizer.Winsorizer", "feature-engine", "transformer", None),
+    ("feature_engine.discretisation.equal_frequency.EqualFrequencyDiscretiser", "feature-engine", "transformer", None),
+    ("feature_engine.discretisation.equal_width.EqualWidthDiscretiser", "feature-engine", "transformer", None),
+    ("feature_engine.discretisation.geometric_width.GeometricWidthDiscretiser", "feature-engine", "transformer", None),
+    ("feature_engine.scaling.mean_normalization.MeanNormalizationScaler", "feature-engine", "transformer", None),
+    ("feature_engine.transformation.yeojohnson.YeoJohnsonTransformer", "feature-engine", "transformer", None),
+    ("feature_engine.transformation.log.LogCpTransformer", "feature-engine", "transformer", None),
+    ("feature_engine.transformation.arcsinh.ArcSinhTransformer", "feature-engine", "transformer", None),
+    ("feature_engine.selection.drop_constant_features.DropConstantFeatures", "feature-engine", "transformer", None),
+    ("feature_engine.selection.drop_duplicate_features.DropDuplicateFeatures", "feature-engine", "transformer", None),
+    ("feature_engine.selection.drop_correlated_features.DropCorrelatedFeatures", "feature-engine", "transformer", None),
+    (
+        "feature_engine.selection.smart_correlation_selection.SmartCorrelatedSelection",
+        "feature-engine",
+        "transformer",
+        None,
+    ),
+    # feature-engine categorical encoders: only legal as the first step of a
+    # `"frame": "raw"` search space (see the raw-frame tests).
+    ("feature_engine.encoding.one_hot.OneHotEncoder", "feature-engine", "transformer", None),
+    (
+        "feature_engine.encoding.count_frequency.CountFrequencyEncoder",
+        "feature-engine",
+        "transformer",
+        None,
+    ),
+    ("feature_engine.encoding.mean_encoding.MeanEncoder", "feature-engine", "transformer", None),
+    ("feature_engine.encoding.woe.WoEEncoder", "feature-engine", "transformer", None),
+    ("feature_engine.encoding.rare_label.RareLabelEncoder", "feature-engine", "transformer", None),
+    (
+        "feature_engine.encoding.decision_tree.DecisionTreeEncoder",
+        "feature-engine",
+        "transformer",
+        None,
+    ),
+    ("feature_engine.encoding.ordinal.OrdinalEncoder", "feature-engine", "transformer", None),
+    (
+        "feature_engine.encoding.similarity_encoder.StringSimilarityEncoder",
+        "feature-engine",
+        "transformer",
+        None,
+    ),
+    (
+        "feature_engine.imputation.categorical.CategoricalImputer",
+        "feature-engine",
+        "transformer",
+        None,
+    ),
+    (
+        "feature_engine.preprocessing.match_categories.MatchCategories",
+        "feature-engine",
+        "transformer",
+        None,
+    ),
+    # scikit-lego: transformers …
+    ("sklego.preprocessing.columncapper.ColumnCapper", "lego", "transformer", None),
+    ("sklego.preprocessing.monotonicspline.MonotonicSplineTransformer", "lego", "transformer", None),
+    ("sklego.preprocessing.intervalencoder.IntervalEncoder", "lego", "transformer", None),
+    ("sklego.preprocessing.randomadder.RandomAdder", "lego", "transformer", None),
+    ("sklego.preprocessing.projections.OrthogonalTransformer", "lego", "transformer", None),
+    # … and statistical estimators.
+    ("sklego.mixture.gmm_classifier.GMMClassifier", "lego", "estimator", "classification"),
+    ("sklego.naive_bayes.GaussianMixtureNB", "lego", "estimator", "classification"),
+    ("sklego.mixture.bayesian_gmm_classifier.BayesianGMMClassifier", "lego", "estimator", "classification"),
+    ("sklego.neighbors.BayesianKernelDensityClassifier", "lego", "estimator", "classification"),
+    ("sklego.linear_model.LADRegression", "lego", "estimator", "regression"),
+    ("sklego.linear_model.QuantileRegression", "lego", "estimator", "regression"),
+    ("sklego.linear_model.ImbalancedLinearRegression", "lego", "estimator", "regression"),
+    ("sklego.linear_model.DeadZoneRegressor", "lego", "estimator", "regression"),
+    ("sklego.linear_model.LowessRegression", "lego", "estimator", "regression"),
+)
+
+
+def test_optional_component_packs_are_in_the_catalog(client):
+    rows = {row["fqn"]: row for row in client.get("/api/experiments/components").json()["components"]}
+    missing = [fqn for fqn, *_ in COMPONENT_PACK_ROWS if fqn not in rows]
+    assert not missing, f"catalog rows dropped: {missing}"
+    for fqn, library, role, task in COMPONENT_PACK_ROWS:
+        row = rows[fqn]
+        assert (row["library"], row["role"], row.get("task")) == (library, role, task), fqn
+        assert row["install_extra"] == library, fqn
+        # An optional pack must never become a default: the presets stay as they are.
+        assert not row.get("preselected"), fqn
+
+
+def test_component_pack_availability_tracks_the_extra(client, monkeypatch):
+    """A pack that is not installed greys out with its own install command."""
+    import api.experiment_catalog as catalog
+
+    real = catalog.is_available
+    missing = {"sklego", "feature_engine"}
+    monkeypatch.setattr(
+        catalog, "is_available", lambda module: False if module in missing else real(module)
+    )
+    rows = {row["fqn"]: row for row in client.get("/api/experiments/components").json()["components"]}
+    for fqn, library, *_ in COMPONENT_PACK_ROWS:
+        assert rows[fqn]["available"] is False, fqn
+        assert rows[fqn]["install_extra"] == library
+    # The annotation does not leak onto the core rows.
+    assert rows["sklearn.linear_model.LogisticRegression"]["available"] is True
+    assert rows["sklearn.linear_model.LogisticRegression"]["install_extra"] is None
 
 
 def test_gradient_boosting_in_catalog(client):

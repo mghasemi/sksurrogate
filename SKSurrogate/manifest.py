@@ -30,6 +30,8 @@ from datetime import datetime, timezone
 from importlib import metadata as importlib_metadata
 from pathlib import Path
 
+from .deps import PROVENANCE_PACKAGES
+
 #: Current manifest schema written by this module.
 MANIFEST_SCHEMA_VERSION = 2
 #: Schemas :meth:`ExperimentManifest.from_dict` accepts (v1 is upgraded in place).
@@ -47,7 +49,15 @@ RECORDED_PACKAGES = (
     "SKSurrogate",
 )
 #: Optional backends: recorded only when importable/installed, never required.
-OPTIONAL_PACKAGES = ("xgboost", "lightgbm", "optuna", "scikit-optimize", "dask")
+#: The component packs come from :mod:`SKSurrogate.deps` so a fitted pipeline's
+#: provenance cannot drift from the extras mapping that installs them.
+OPTIONAL_PACKAGES = (
+    "xgboost",
+    "lightgbm",
+    "optuna",
+    "scikit-optimize",
+    "dask",
+) + tuple(distribution for _, distribution in PROVENANCE_PACKAGES)
 
 
 def _package_versions(packages):

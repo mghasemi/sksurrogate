@@ -15,6 +15,7 @@ import logging
 import warnings
 
 import numpy as np
+from sklearn.base import BaseEstimator, ClassifierMixin
 import pytest
 from sklearn.svm import SVC
 
@@ -67,6 +68,45 @@ def test_stacking_degrades_to_decision_and_res_instead_of_failing():
     assert stacker.transform(X[:5]).shape == (5, X.shape[1] + 2)
 
 
+def test_a_wrapper_with_every_kind_off_is_a_pass_through_that_fits_nothing():
+    """``StackingEstimator`` with no enabled kind must not pay a model fit.
+
+    It still has to be a valid intermediate step (``fit`` + ``transform`` exist),
+    but ``transform`` returns X unchanged, so fitting the estimator would buy
+    nothing — that is exactly the cost a run pays when it forgets to turn stacking
+    off, and the reason the control plane now defaults it off.
+    """
+
+    class Recorder(BaseEstimator, ClassifierMixin):
+        """A classifier that only counts how often it is fitted."""
+
+        def __init__(self):
+            self.fits = 0
+
+        def fit(self, X, y=None):
+            self.fits += 1
+            self.classes_ = np.unique(y)
+            return self
+
+        def predict(self, X):
+            return np.zeros(len(X), dtype=int)
+
+    X, y = _data()
+    rec = Recorder()
+    stacker = StackingEstimator(rec, res=False, probs=False, decision=False)
+    transformed = stacker.fit_transform(X, y)
+    assert rec.fits == 0
+    assert np.array_equal(transformed, X)
+    assert np.array_equal(stacker.transform(X[:5]), X[:5])
+
+    # One enabled kind is enough to pay for the out-of-fold predictions.
+    rec = Recorder()
+    stacker = StackingEstimator(rec, res=True, probs=False, decision=False, cv=2)
+    transformed = stacker.fit_transform(X, y)
+    assert rec.fits == 1
+    assert transformed.shape == (X.shape[0], X.shape[1] + 1)
+
+
 def test_stacking_defaults_on_and_the_multiplier_is_warned_once(caplog):
     # ``stack_res``/``stack_probs``/``stack_decision`` default to True, so a plain
     # AML() already pays the multiplier: the warning must not be gated on the
@@ -81,6 +121,26 @@ def test_stacking_defaults_on_and_the_multiplier_is_warned_once(caplog):
     assert len(warnings) == 1
     # 1 + cv * 3 kinds, with the defaults, is the number a user needs to see.
     assert "up to 16" in warnings[0].message
+
+
+def test_the_control_plane_default_passes_no_stacking_and_stays_silent(caplog):
+    """``extract_stacking``'s default must reach AML as "off", not "library default".
+
+    ``AML()`` on its own stacks (the test above pins that), so the two layers are
+    joined here: what the API derives from a search space with no directive has to
+    produce a model that neither stacks nor warns.
+    """
+    from api.training import extract_stacking
+
+    config = {"sklearn.svm.SVC": {}}
+    remaining, kwargs = extract_stacking(config)
+    assert remaining == config
+
+    model = AML(config=config, **kwargs)
+    with caplog.at_level(logging.WARNING, logger="SKSurrogate.aml"):
+        options = model._stacking_options()
+    assert options["probs"] is False and options["decision"] is False and options["res"] is False
+    assert not any("Stacking is enabled" in record.message for record in caplog.records)
 
 
 def test_disabling_every_kind_says_nothing(caplog):

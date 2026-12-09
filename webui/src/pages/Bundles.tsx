@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Download, Package } from "lucide-react";
+import { Download, Package, Upload } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 
@@ -20,6 +20,7 @@ import {
   trainBaseline,
 } from "../api/client";
 import type { BundleSummary, PreservedSnapshot, TrainBaselineResponse } from "../api/client";
+import { BundleImportDialog } from "../components/BundleImport";
 import { LineageRail } from "../components/LineageRail";
 import { Badge, Card, ErrorNote, JsonView, Loading, Table, fmtNum } from "../components/ui";
 import { useDefaultPartition } from "../lib/partition";
@@ -36,6 +37,7 @@ export default function BundlesPage() {
   const [selected, setSelected] = useState<string | null>(null);
   /** "" = the default preference (held-out score, then training score). */
   const [rankMetric, setRankMetric] = useState<string>("");
+  const [importOpen, setImportOpen] = useState(false);
   const effectiveTrainPartition = trainPartition || defaultTrainPartition;
   // A typed partition belongs to the task it was typed for.
   useEffect(() => {
@@ -197,6 +199,14 @@ export default function BundlesPage() {
             <Link className="btn" to="/registry" title="Assign or change a named alias on Registry & Deployment">
               Assign alias…
             </Link>
+            <button
+              className="btn"
+              disabled={!task}
+              title="Import a .bundle produced on another instance (administrators only)"
+              onClick={() => setImportOpen(true)}
+            >
+              <Upload size={15} /> Import bundle
+            </button>
           </>
         }
       >
@@ -323,6 +333,18 @@ export default function BundlesPage() {
           )}
           </Card>
         </>
+      )}
+
+      {importOpen && task && (
+        <BundleImportDialog
+          task={task}
+          onClose={() => setImportOpen(false)}
+          onImported={(version) => {
+            qc.invalidateQueries({ queryKey: ["bundles-list", task] });
+            qc.invalidateQueries({ queryKey: ["bundle-best", task] });
+            setSelected(version);
+          }}
+        />
       )}
     </div>
   );

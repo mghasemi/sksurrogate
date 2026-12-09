@@ -6,6 +6,8 @@ database or object storage is required for v1.
 """
 
 import os
+import shutil
+import time
 from pathlib import Path
 
 from .safety import safe_segment
@@ -117,13 +119,19 @@ class Settings:
         self.cors_origins = [o.strip() for o in os.environ.get("SKSURROGATE_API_CORS_ORIGINS", "").split(",") if o.strip()]
 
         # -- job runtime budget -------------------------------------------
-        #: Where a job runs. ``thread`` is the historical pool; ``process`` runs
-        #: each heavy job in a child process so it can be killed at a deadline.
-        #: The default is ``thread`` because an in-process job inherits test
-        #: monkeypatches and starts instantly; deployments that must survive a
-        #: runaway fit (docker-compose does) opt into ``process``.
+        #: Where a job runs. ``process`` runs each heavy job in a child process
+        #: so Stop and the wall-clock deadline can actually terminate a fit that
+        #: is stuck inside a C extension; ``thread`` cannot be interrupted and is
+        #: only appropriate for the embedded/test path, where jobs are short and
+        #: monkeypatches must be visible in-process.
+        #:
+        #: A deployed API (``SKSURROGATE_MODE=dev|prod``) therefore defaults to
+        #: ``process``: a cooperative stop is not a safe stop, and discovering
+        #: that only after a 12-hour SVC fit is an unreasonable default.
+        _mode = (os.environ.get("SKSURROGATE_MODE") or "").strip().lower()
+        _default_isolation = "process" if _mode in {"dev", "prod"} else "thread"
         self.job_isolation = _choice_env(
-            "SKSURROGATE_JOB_ISOLATION", "thread", {"thread", "process"}
+            "SKSURROGATE_JOB_ISOLATION", _default_isolation, {"thread", "process"}
         )
         #: Hard wall-clock budget per job, in seconds. ``0`` disables the
         #: deadline. Only enforced under ``process`` isolation, where the job can
@@ -133,6 +141,14 @@ class Settings:
         #: before its process group is killed.
         self.job_stop_grace_seconds = float(
             _optional_int_env("SKSURROGATE_JOB_STOP_GRACE_S", 20)
+        )
+        #: Seconds a *cancel* gets before its process group is killed. A pause
+        #: keeps ``job_stop_grace_seconds`` so the search can write a checkpoint;
+        #: a cancel abandons the run, so a shorter grace only makes Stop feel
+        #: immediate. ``0`` kills as soon as the request is observed.
+        _cancel_grace = _optional_int_env("SKSURROGATE_JOB_CANCEL_GRACE_S", 2)
+        self.job_cancel_grace_seconds = (
+            2.0 if _cancel_grace is None else float(_cancel_grace)
         )
 
     @property
@@ -230,7 +246,32 @@ class Settings:
             self.serving_dir,
         ):
             directory.mkdir(parents=True, exist_ok=True)
+        self._prune_import_staging()
         return self
+
+    def _prune_import_staging(self, max_age_s=86400):
+        """Drop quarantined uploads left behind by a crashed import.
+
+        ``api.bundle_import`` removes its staging directory in a ``finally``; a
+        hard kill can still leave a hostile pickle on disk, so anything older
+        than a day is deleted at startup. Failures are ignored — a stale staging
+        file must never stop the API from starting.
+        """
+        staging = self.import_staging_dir
+        if not staging.is_dir():
+            return
+        cutoff = time.time() - max_age_s
+        for entry in staging.iterdir():
+            try:
+                if entry.stat().st_mtime < cutoff:
+                    shutil.rmtree(entry, ignore_errors=True)
+            except OSError:
+                continue
+
+    @property
+    def import_staging_dir(self):
+        """Quarantine for uploaded bundles; see :mod:`api.bundle_import`."""
+        return self.root / ".import"
 
     def task_dataset_dir(self, task_name):
         return self.datasets_dir / safe_segment(task_name, "task name")

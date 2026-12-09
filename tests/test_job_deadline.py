@@ -108,6 +108,53 @@ class TestRunIsolated:
         assert verdict["killed"] is False
         assert verdict["stop"]["mode"] == "pause"
 
+    def test_cancel_kills_a_job_that_ignores_the_stop_request(self, tmp_path):
+        """Cancel must not wait for the grace that a pause needs to checkpoint.
+
+        The job never looks at ``control`` — this is the SVC-inside-libsvm case.
+        The short cancel grace is what makes Stop an action rather than a wish.
+        """
+
+        def job():
+            time.sleep(3600)
+            return {"never": True}
+
+        started = time.monotonic()
+        verdict = run_isolated(
+            {"job_id": "t-cancel", "task_name": "t", "kind": "test"},
+            job,
+            jobs_dir=tmp_path,
+            home=tmp_path,
+            deadline_s=None,
+            stop_mode=lambda: "cancel",
+            stop_grace_s=30,
+            cancel_grace_s=0.5,
+        )
+        elapsed = time.monotonic() - started
+
+        assert verdict["status"] == "stopped"
+        assert verdict["killed"] is True
+        assert verdict["stop"]["mode"] == "cancel"
+        assert "did not stop" in (verdict["error"] or "")
+        # Cancel grace + SIGTERM grace + polling, not the 30 s pause grace.
+        assert elapsed < 10.0
+
+    def test_a_deployed_mode_defaults_to_process_isolation(self, tmp_path, monkeypatch):
+        """The safe behaviour is the default; thread is the embedded/test fallback.
+
+        A cooperative stop in a thread cannot interrupt a C extension, so a
+        deployed API that silently used ``thread`` was the surprising case this
+        test pins down.
+        """
+        from api.config import Settings
+
+        monkeypatch.setenv("SKSURROGATE_MODE", "dev")
+        monkeypatch.delenv("SKSURROGATE_JOB_ISOLATION", raising=False)
+        assert Settings(root=tmp_path).job_isolation == "process"
+
+        monkeypatch.delenv("SKSURROGATE_MODE", raising=False)
+        assert Settings(root=tmp_path).job_isolation == "thread"
+
 
 @pytest.fixture()
 def client(tmp_path, monkeypatch):
@@ -169,6 +216,41 @@ class TestJobManagerIsolation:
         assert record["deadline_s"] == 0.5
         # Nothing was deleted: the checkpoint (had one been written) survives.
         assert record.get("cancelled_at") is None
+
+    def test_cancel_from_the_api_kills_a_hung_child(self, client):
+        """The user-facing path: POST /stop must end a fit that ignores the flag.
+
+        The child never reads ``control``, so only the parent's process-group
+        termination can make this job reach a terminal state before the test's
+        timeout — the exact SVC-in-libsvm situation.
+        """
+
+        def factory(job_id):
+            def run():
+                time.sleep(3600)
+                return {"never": True}
+
+            return run
+
+        job_id = job_manager.submit(
+            "deadline-task", "experiment", factory, isolation="process", deadline_s=None
+        )
+        deadline = time.time() + 10
+        while not job_manager.is_live(job_id) and time.time() < deadline:
+            time.sleep(0.05)
+        assert job_manager.is_live(job_id)
+        # ``is_live`` only means the control object is registered; let the
+        # runner reach the child process (and its sleep) before cancelling, or
+        # the pre-start stop check answers instead of the kill path.
+        time.sleep(1.0)
+
+        response = client.post("/api/jobs/%s/stop" % job_id, json={"mode": "cancel"})
+        assert response.status_code == 200, response.text
+
+        record = _terminal(client, job_id, timeout=20)
+        assert record["status"] == "cancelled"
+        assert record["stop_mode"] == "cancel"
+        assert record.get("stop_requested_at")
 
 
 class TestScratchIsolation:

@@ -291,6 +291,15 @@ component whose backend is absent raises an error that names the extra::
    * - ``[estimators]``
      - gbm + rgf + category-encoders
      - the full estimator library
+   * - ``[tabicl]``
+     - tabicl (pulls torch)
+     - the TabICLv2 foundation-model rows; standalone, see *Foundation models*
+       below
+   * - ``[lego]`` / ``[feature-engine]`` / ``[components]``
+     - scikit-lego / feature-engine / both
+     - the optional component packs in the visual search-space editor
+       (``[components]`` is the umbrella; both are torch-free and part of
+       ``[all]``)
    * - ``[sensitivity]``
      - SALib
      - ``SensAprx`` (Sobol / Morris / delta)
@@ -316,7 +325,7 @@ component whose backend is absent raises an error that names the extra::
      - dask[distributed]
      - the distributed execution backend
    * - ``[all]``
-     - every extra above
+     - every extra above except ``[tabicl]``
      - CI, Docker, "just make everything work" (~938 MB)
    * - ``[mcp]``
      - httpx, the MCP Python SDK
@@ -326,6 +335,38 @@ component whose backend is absent raises an error that names the extra::
 
 ``[automl]`` (AutoGluon + PyTorch) is kept separate on purpose: it is multi-GB
 and only used by the benchmark studies.
+
+Foundation models
+~~~~~~~~~~~~~~~~~
+``[tabicl]`` adds the TabICLv2 family — ``tabicl.TabICLClassifier`` and
+``tabicl.TabICLRegressor`` — in-context tabular foundation models that predict a
+new table in one forward pass instead of fitting parameters. The ``tabicl``
+package (BSD-3-Clause, Soda team at Inria) pulls ``torch>=2.5``, so it is a
+*standalone* extra: it is deliberately absent from ``[estimators]`` and from
+``[all]``, and the CI and Docker tiers stay torch-free::
+
+    pip install "sksurrogate[tabicl]"
+
+The vendor's own guidance bounds the useful regime: best from ~300 to 100,000
+training rows and up to 2,000 features, pretrained on 300–48K rows and 2–100
+columns, with quality degrading much below 300 rows and much beyond ~100
+features. The first fit downloads the checkpoints from the Hugging Face repo
+``jingang/TabICL`` — network access is needed once, or pass ``model_path``.
+Measured on CPU: about 12 s for one fit at 2,000 rows × 10 features, and 19.6 s
+at 5,000 rows with ``cv=2``. Seeded refits are bitwise identical on CPU. The
+rows are not preselected: a foundation model is a deliberate choice for
+small-to-medium tables, not a default.
+
+**Not bundled.** TabPFN-2.5+/3.x (PyPI ``tabpfn``) and Google TabFM
+(``tabfm-non-commercial-v1.0``) release their default weights under
+non-commercial terms — TabPFN's ``V3_5`` checkpoints sit behind browser license
+acceptance, with commercial use routed to Prior Labs sales. Neither ships as an
+extra or a catalog row; install and license them yourself if they fit your use.
+
+The Docker image and CI stay torch-free: the base image installs no TabICL. To
+use the foundation-model rows in a container, build it with
+``--build-arg EXTRAS="tabicl"`` (that build gains a multi-GB ``torch`` install
+and needs network access on the first fit).
 
 Dependencies
 ----------------
@@ -337,7 +378,8 @@ for its main functionalities, plus `pandas <https://pandas.pydata.org/>`_,
 Everything else — `matplotlib <https://matplotlib.org/>`_,
 `SALib <https://github.com/SALib/SALib>`_, LightGBM, XGBoost, RGF, eli5,
 skrebate, imbalanced-learn, category-encoders — is an optional extra, imported
-only by the code path that uses it.
+only by the code path that uses it. ``tabicl`` (which brings ``torch``) is the
+same kind of opt-in, in its own ``[tabicl]`` extra.
 
 Documentation
 ----------------

@@ -67,7 +67,9 @@ non-root user, reports health at ``/api/health``, and keeps data in the named
 volume ``sksurrogate-data`` (``/data``). Set ``SKSURROGATE_API_KEY`` for any
 non-local deployment. Optional Python packages can be added at build time with
 ``--build-arg EXTRAS="pkg1 pkg2"`` (for example ``EXTRAS="httpx mcp"`` to make
-the ``sksurrogate-mcp`` console script usable inside the image).
+the ``sksurrogate-mcp`` console script usable inside the image, or
+``EXTRAS="tabicl"`` to add the foundation-model rows — a multi-GB ``torch``
+install).
 
 .. note::
 
@@ -551,18 +553,124 @@ has two sub-tabs:
   rows list the ``[parameter, value]`` pairs the search must avoid (**Add
   forbidden rule** adds one), and the **Stacking (out-of-fold StackingEstimator
   wrappers)** checkbox inserts the stacking directive — a configuration
-  directive, not a pipeline step. A summary line counts components, free
+  directive, not a pipeline step. Stacking is **off unless the directive says
+  otherwise**: a search space without it fits every pipeline step independently.
+  Tick the box to wrap intermediate estimators in out-of-fold res/probs/decision
+  features; the hint under it prints the multiplier (``1 + cv × enabled kinds``,
+  up to 16× a plain fit per stacked step). A summary line counts components, free
   parameters and pins; the maximum number of components per generated pipeline
   is set in Run settings → Max pipeline length. If the underlying JSON has
-  errors, the Visual tab says so and points to the Raw tab.
+  errors, the Visual tab says so and points to the Raw tab. Scale-sensitive
+  estimators (``SVC``, ``SVR``) are flagged: if no ``StandardScaler`` (or
+  another scaler) precedes one, its card warns that a custom search space does
+  not scale numerics automatically and that an unscaled SVC can run for hours.
+  Presets add the fold-local scaler themselves.
 * **Raw** — the same document as editable JSON: keys are fully-qualified
   estimator class names and values map hyperparameters to real / integer /
   categorical specs (the card's subtitle states this contract). It is where
   power users keep control — top-level ``forbidden`` rules, conditional
   parameters with per-param ``depends_on`` (preserved verbatim through Visual
-  round-trips; edit them here), pinned scalars, and FQNs outside the curated
-  library, which render read-only in Visual mode. Switching sub-tabs is lossless
-  in both directions.
+  round-trips; edit them here), pinned scalars, FQNs outside the curated
+  library, which render read-only in Visual mode, and the reserved ``stacking``
+  and ``frame`` directives. Switching sub-tabs is lossless in both directions.
+
+**Foundation-model components (TabICL).** With the ``[tabicl]`` extra installed,
+the library carries two more estimators: ``tabicl.TabICLClassifier``
+(classification) and ``tabicl.TabICLRegressor`` (regression). Both are
+in-context foundation models — they predict a new table in one forward pass
+rather than fitting parameters — and both are unstarred, so no preset and no
+first-open editor selects them. Treat them as a deliberate choice for
+small-to-medium tables: the vendor's guidance is best from ~300 to 100,000
+training rows and up to 2,000 features, pretrained on 300–48K rows and 2–100
+columns, with quality degrading much below 300 rows and much beyond ~100
+features. The first fit downloads checkpoints from the Hugging Face repo
+``jingang/TabICL``, so it needs network access once (or an explicit
+``model_path``); a CPU fit takes about 12 s at 2,000 rows × 10 features, and the
+CV folds multiply it. Seeded refits are bitwise identical on CPU.
+
+Without the extra the two rows still appear in the library, greyed and marked
+*needs install*, with the exact command — ``pip install "sksurrogate[tabicl]"``
+— and a disabled button labelled **Unavailable**. Install it into the API's
+environment and reload the page; the rows become selectable without restarting
+the process.
+
+**Optional component packs (feature-engine, scikit-lego).** Two more packs extend
+the library without changing the default install:
+``pip install "sksurrogate[components]"`` installs both, or pick one with
+``sksurrogate[feature-engine]`` / ``sksurrogate[lego]``. feature-engine
+contributes 15 numeric transformers — mean/median, arbitrary-number and
+missing-indicator imputers, winsorising, equal-width / equal-frequency /
+geometric binning, mean normalisation, Yeo-Johnson and log(1+|x|) transforms, and
+constant / duplicate / correlated-feature selectors — plus ten **categorical
+encoders** that run under the raw-frame directive described below. scikit-lego
+contributes five transformers (column capping, monotone splines, interval
+encoding, noise injection, orthogonal projection) and nine estimators (LAD,
+quantile, asymmetric-loss, dead-zone and LOWESS regression; Gaussian-mixture,
+Bayesian mixture and kernel-density classification). Rows from a pack whose
+package is missing are greyed exactly like the TabICL rows.
+
+Two controls keep a longer catalog navigable. The **pack selector** above the
+component search box limits the panel to one library, and each row's description
+is prefixed with its pack name. **Settings / Audit → Component libraries** hides
+a pack from the panel for this browser (the preference is stored locally, like
+the API base). Hiding is a view only: a search space that already names a
+component from a hidden pack still renders its card, round-trips unchanged and
+submits — hiding never edits a saved space.
+
+**Categorical encoders and the raw-frame directive (``"frame": "raw"``).** An
+explicit search space normally runs on a frame the API has already one-hot
+encoded: categorical columns are detected and a fold-local encoder is prepended,
+which is what makes a mixed-type task searchable without configuration. The
+consequence used to be that feature-engine's categorical encoders could never
+run — by the time the user's pipeline started, no categorical column was left.
+Add the reserved directive to the Raw document to opt out of that automatic step:
+
+.. code-block:: json
+
+    {
+      "frame": "raw",
+      "feature_engine.encoding.mean_encoding.MeanEncoder": {"smoothing": {"type": "real", "low": 0, "high": 5}},
+      "sklearn.linear_model.LogisticRegression": {"C": {"type": "real", "low": 0.1, "high": 5}}
+    }
+
+Under ``"frame": "raw"``:
+
+* the automatic one-hot encoder is not installed, so the search space itself must
+  encode the frame. The first component of every candidate pipeline must be a
+  *frame-native* transformer: one of the ten feature-engine encoder, imputer or
+  category-matcher rows (the library marks them with a ``frame_native`` flag), or
+  any ``category_encoders`` class. Candidates that start with a numeric step are
+  rejected before a fold runs, and the job's ``evaluation_history`` records the
+  reason;
+* a space that names no frame-native component is refused at submit time with a
+  ``400`` naming components that would work — no job is created;
+* the fitted bundle keeps the raw categorical column in its schema, so
+  ``predict_batch`` and ``POST /api/inference/{task}/predict`` accept the
+  unencoded frame (the encoder is the pipeline's own first step);
+* target-based encoders (``MeanEncoder``, ``WoEEncoder``,
+  ``DecisionTreeEncoder``, ``RareLabelEncoder``) are fitted inside each CV fold
+  and the pipeline is cloned per fold, so the mapping never sees validation
+  rows. The first-step rule also rules out the one order that could leak —
+  encode, change the row set, then encode again;
+* ``CategoricalImputer``, ``MatchCategories`` and ``RareLabelEncoder`` keep
+  their output categorical: follow them with a numeric encoder in the same
+  pipeline. The search explores the orders and records the invalid ones.
+
+The directive is edited in the **Raw** tab; Visual mode preserves it untouched
+when present and offers no checkbox for it yet (a Visual toggle is follow-up
+work). Presets and temporal tasks already own numeric preprocessing, so the
+directive is refused for them.
+
+Two families remain deliberately absent, for reasons that would otherwise look
+like an oversight: feature-engine's **row-dropping** imputer and outlier
+trimmer (scikit-learn does not filter the target alongside a shrinking feature
+matrix, so the fold fails with a length mismatch), and **mlxtend** entirely (its
+transformers do not implement scikit-learn 1.9's estimator-tag protocol — using
+one aborts the whole search — its ensembles and selectors need estimator
+instances in the constructor, and its classifiers cannot be seeded by the
+search). Both remain usable from your own code; the categorical encoders are
+available from the Raw tab through the directive above, and every other
+component remains available from Raw JSON.
 
 .. figure:: images/experiments-visual-searchspace.png
    :alt: Experiments page: visual search space with component library, Random Forest / Extra Trees preset cards, and Top pipelines from a classification run and a regression run
@@ -579,7 +687,14 @@ Then configure the run:
    generated pipeline may chain; it is not a trial count. Keep an experiment
    small for an initial smoke test.
 2. Choose a scoring metric that matches the task and the business objective.
-   The selected scorer is the objective the search optimizes.
+   The selected scorer is the objective the search optimizes. Besides
+   scikit-learn's scorers, the classification list offers four binary
+   confusion rates with their direction stated in the option label: false
+   positive rate and false negative rate (**lower is better**), true positive
+   rate (recall) and true negative rate (specificity) (**higher is better**).
+   They need a binary target; the search stores scikit-learn's
+   higher-is-better form and the result panel converts it back, so a table of
+   FPR values reads as FPR, never as its negation.
 3. Choose a **Search strategy**. **Evolutionary (EOA)** optimizes over the
    space of all possible pipelines with genetic operators instead of
    exhaustively enumerating the whole space; **Exhaustive search** evaluates
@@ -622,6 +737,14 @@ never converges — still has a horizon. A run stopped this way is ``timed_out``
 ``failed``, and can be resumed with a larger ceiling; the doubling and the two budgets are
 described under *Runtime budgets* in :doc:`controlplane`.
 
+The two limits are separate fields in Run settings. **Time budget (s) — whole run**
+is the ceiling for the entire search (blank = server default). **Per-fit timeout (s)**
+(default ``300``) is the cap for one candidate's cross-validation batch: an overrun is
+recorded as ``timed_out``, the candidate's workers are terminated, and the search
+continues with the next candidate, so one pathological model does not consume the run.
+Set it to ``0`` or leave it blank to disable the cap for unusually slow but legitimate
+fits.
+
 While a run is in flight the page is no longer silent:
 
 * a banner above the fold names the state (``Experiment running`` /
@@ -646,8 +769,11 @@ The API builds an ``SKSurrogate.aml.AML`` search and uses
 ``SKSurrogate.eoa.EOA`` for evolutionary optimization; the surrogate path can
 also use ``SurrogateRandomCV``. The optional ``stacking`` directive configures
 ``StackingEstimator`` wrappers that generate out-of-fold intermediate
-features. Conditional parameters and forbidden combinations constrain
-incompatible choices.
+features; without it the control plane fits the steps independently (an empty
+directive means the same as an absent one, and a directive that names only
+``cv`` does not switch the feature kinds on). Direct ``AML`` callers keep the
+library's own constructor defaults. Conditional parameters and forbidden
+combinations constrain incompatible choices.
 
 A running search can be **paused** (checkpoint kept) or **stopped** — both from
 the job card on this page, from **Jobs**, or from the tracker that follows the
@@ -715,7 +841,9 @@ the same folds for every row, together with the fitted weights and the
 calibration before/after table.
 
 **Refinements** holds three optional stages, each of which is stored with the
-model:
+model. Each stage is its own block: tick it to enable the settings beneath it,
+and an unticked stage keeps its settings visible but disabled, so the cost of
+switching it on is never hidden.
 
 * **Calibrate each member** wraps every member's scores in a probability map
   (sigmoid or isotonic) before the merge, with the number of folds used to fit the
@@ -746,15 +874,28 @@ twelve members, weight optimization against stacking or together with typed
 weights, calibration on a regression task — is reported in the page and no job is
 started.
 
-.. figure:: images/ui-ensembles.png
-   :alt: Ensembles page with the member picker, the combination controls, the Refinements card, the stored ensembles with their nested score, and the member-versus-ensemble comparison with weights and per-member calibration
+.. figure:: images/ui-ensembles-form.png
+   :alt: The Combination card with method, scoring, name and the method's own parameters, a Fit ensemble button with Register as candidate beside it, and the Refinements card holding three separate blocks — calibrate each member, optimize member weights, honest nested estimate — each with its settings below its toggle
    :width: 100%
 
-   The Refinements card, the stored ensemble (with its honest nested score and its
-   ``calibrated``/``weighted`` badges) and the comparison it opens: each member's
-   out-of-fold score next to the ensemble's own, the fitted weight vector with the
-   member it dropped, and the Brier/log-loss pair that shows what calibration did
-   to each member's probabilities.
+   **Combination** carries the method's own parameters (voting weights and a
+   hard/soft vote here) and submits with **Fit ensemble**; **Register as
+   candidate** describes the run being submitted, so it sits with the button
+   rather than among the form fields. Each stage in **Refinements** is one block:
+   the toggle, and the settings it governs. A ticked stage enables them; an
+   unticked one keeps them visible but disabled.
+
+.. figure:: images/ui-ensembles-scores.png
+   :alt: The Ensembles table with per-row CV score, honest nested score and refinement badges, above the member-versus-ensemble comparison that Details opens: each member's out-of-fold score and fitted weight next to the ensemble's own, the per-fold weight vectors, and the nested-estimate sentence
+   :width: 100%
+
+   The stored combinations with their out-of-fold CV score, their honest nested
+   score (a dash means it was not requested) and the ``calibrated``/``weighted``
+   badges; then the comparison **Details** opens — each member's out-of-fold score
+   next to the ensemble's own, the fitted weight vector (a member the search
+   dropped would show a zero), the weight vector per outer fold, and the
+   nested-estimate sentence that prices the weight search against the in-fold
+   number.
 
 Evaluate a combination exactly like any other model: select its version on the
 **Evaluation** page for learning curves and classification diagnostics, or run
@@ -1029,6 +1170,19 @@ saved as a versioned ``.bundle`` file. You can also:
   ranking by ``mae`` compares backtested bundles only;
 * use **Preserve snapshot** for a legacy tracking snapshot, or recover an
   existing snapshot into a new bundle version;
+* click **Import bundle** to bring a model produced on another instance into the
+  current task (administrators only). Choose the ``.bundle`` file and, when you
+  have it, the matching ``.bundle.manifest.json`` sidecar; then click
+  **Inspect**. The dialog shows the admission report — origin task and version,
+  creation time, the estimator class and feature count, whether the checksum
+  verified, which metrics the artifact carries, any dependency-version skew, and
+  warnings — and only then does **Import** write anything. A bundle trained for
+  a different task is refused unless you tick **Adopt**; an existing version is
+  never overwritten (a collision becomes
+  ``<version>-import-<timestamp>``); the import is recorded in the audit trail as
+  *imported*, and the metrics it carries stay labelled as measured elsewhere.
+  A bundle is a pickle, so import only files from an instance you trust — the
+  server runs an isolated preflight, but that is containment, not a sandbox;
 * download the bundle or export it to an MLflow-compatible model directory.
 
 Bundles with a named alias (set with **Model aliases** on the Registry &
@@ -1319,8 +1473,9 @@ endpoint that returns no results or resume payloads — keeping the four-second
 poll small regardless of how large the finished experiment results are.
 
 Use **Settings / Audit** to manage your identity and sharing, configure the API
-base URL for this browser, and review task registry audit events. Connection
-settings are browser-local; everything else is server state.
+base URL and which component packs the editor lists for this browser, and review
+task registry audit events. Connection and visibility settings are
+browser-local; everything else is server state.
 
 * **Account** — your username and role, plus a password change. Changing the
   password signs out your other sessions; the current one continues.
@@ -1338,6 +1493,15 @@ settings are browser-local; everything else is server state.
 * **API connection** — the API base URL and an optional shared key for
   non-browser clients. The card reports the server's declared posture: whether
   authentication is enforced, and whether a key is stored in this browser.
+* **Component libraries** — one checkbox per pack the Experiments editor can
+  list (scikit-learn, SKSurrogate, imbalanced-learn, LightGBM, XGBoost, RGF,
+  TabICL, scikit-lego, feature-engine), each with its component count and, when
+  the package is absent from the server, a *not installed* badge. scikit-learn,
+  SKSurrogate and imbalanced-learn are always on. The preference is stored in
+  this browser and only filters the editor's library panel: a search space that
+  already names a hidden pack's component still renders, round-trips and
+  submits — hiding never edits a saved space. The same filtering is available
+  ad hoc through the pack selector above the component search box.
 * **Compute budget** — concurrent jobs, the total CV-fold worker pool, BLAS
   threads per job, and the size of the local Dask cluster. The card shows the
   server's core count and the arithmetic of the current budget; a combination

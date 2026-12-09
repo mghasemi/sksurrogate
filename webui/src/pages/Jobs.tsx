@@ -161,6 +161,7 @@ export default function JobsPage() {
                   </button>
                 )}
                 {j.resumable &&
+                  j.checkpoint_ready !== false &&
                   j.status !== "running" &&
                   j.status !== "queued" &&
                   j.status !== "completed" && (

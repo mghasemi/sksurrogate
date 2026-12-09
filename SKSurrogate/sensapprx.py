@@ -66,7 +66,13 @@ class SensAprx(BaseEstimator, TransformerMixin):
         self.delta_estimator_ = None
 
     def _avg_fucn(self, X, y):
-        from numpy import bincount, unique
+        from numpy import asarray, bincount, unique
+
+        # A pandas frame arrives from a search-space pipeline; every consumer
+        # below indexes positionally (``domain[:, idx]``), so normalise once here
+        # with each step (reduce or not) working on arrays.
+        X = asarray(X)
+        y = asarray(y)
 
         if self.reduce:
             self.domain, inverse = unique(X, axis=0, return_inverse=True)
@@ -183,7 +189,19 @@ class SensAprx(BaseEstimator, TransformerMixin):
         )
 
     def transform(self, X):
-        return X[:, self.top_features_[: self.n_features_to_select]]
+        """Keep the selected features, preserving the input container.
+
+        A pandas frame goes through ``iloc`` so the column names travel with the
+        selection; a numpy array keeps positional slicing. Both selectors in this
+        module used to index ``X[:, ...]`` unconditionally, which raised
+        ``InvalidIndexError`` for the DataFrame a search-space pipeline feeds
+        them (``api/training.py`` passes a frame when a task has no categorical
+        columns).
+        """
+        columns = list(self.top_features_[: self.n_features_to_select])
+        if hasattr(X, "iloc"):
+            return X.iloc[:, columns]
+        return X[:, columns]
 
 
 class CorrelationThreshold(BaseEstimator, TransformerMixin):
@@ -274,4 +292,8 @@ class CorrelationThreshold(BaseEstimator, TransformerMixin):
         return self
 
     def transform(self, X):
-        return X[:, self.indices]
+        """Keep the uncorrelated features, preserving the input container."""
+        columns = list(self.indices)
+        if hasattr(X, "iloc"):
+            return X.iloc[:, columns]
+        return X[:, columns]

@@ -7,6 +7,7 @@ import {
   getApiBase,
   getComputeSettings,
   getEffectiveApiBase,
+  getExperimentComponents,
   registryAudit,
   registrySummary,
   resetMyData,
@@ -18,6 +19,13 @@ import {
 import type { AuditEvent, ComputeSettingsValues, ResetResult } from "../api/client";
 import { Badge, Card, ErrorNote, Loading, Table, fmtNum } from "../components/ui";
 import { AccountCard, ApiKeysCard, SharingCard, UsersCard } from "../components/account";
+import {
+  ALWAYS_ON_LIBRARIES,
+  isLibraryHidden,
+  libraryLabel,
+  setHiddenLibraries,
+  useHiddenLibraries,
+} from "../lib/componentLibraries";
 import { useAuth } from "../lib/auth-context";
 import { useTask } from "../lib/task-context";
 
@@ -447,6 +455,77 @@ function DangerZoneCard() {
   );
 }
 
+function ComponentLibrariesCard() {
+  const q = useQuery({
+    queryKey: ["experiment-components"],
+    queryFn: getExperimentComponents,
+    staleTime: Infinity,
+  });
+  const hidden = useHiddenLibraries();
+
+  // One row per pack, with its component count and whether its package is
+  // importable on this server (the same `available` flag the editor greys out).
+  const packs = useMemo(() => {
+    const byLibrary = new Map<string, { label: string; count: number; available: boolean }>();
+    for (const row of q.data?.components ?? []) {
+      if (!row.library) continue;
+      const entry = byLibrary.get(row.library) ?? {
+        label: libraryLabel(row.library),
+        count: 0,
+        available: false,
+      };
+      entry.count += 1;
+      entry.available = entry.available || row.available === true;
+      byLibrary.set(row.library, entry);
+    }
+    return [...byLibrary.entries()].sort((a, b) => a[1].label.localeCompare(b[1].label));
+  }, [q.data]);
+
+  const toggle = (library: string, show: boolean) => {
+    const next = new Set(hidden);
+    if (show) next.delete(library);
+    else next.add(library);
+    setHiddenLibraries(next);
+  };
+
+  return (
+    <Card
+      title="Component libraries"
+      sub="Which packs the Experiments → Advanced search-space editor lists. Stored in this browser only. Hiding a pack does not edit a saved search space: cards that already use it keep rendering, round-trip unchanged and still submit."
+    >
+      {q.isLoading && <Loading />}
+      {q.isError && <ErrorNote error={q.error} />}
+      {packs.length > 0 && (
+        <div className="stack" style={{ gap: 6 }}>
+          {packs.map(([library, info]) => {
+            const alwaysOn = ALWAYS_ON_LIBRARIES.has(library);
+            const visible = !isLibraryHidden(library, hidden);
+            return (
+              <label key={library} className="radio-row" style={{ cursor: "pointer", width: "100%" }}>
+                <input
+                  type="checkbox"
+                  checked={visible}
+                  disabled={alwaysOn}
+                  onChange={(e) => toggle(library, e.target.checked)}
+                  aria-label={`List ${info.label} components`}
+                />
+                <span>{info.label}</span>
+                <Badge tone="muted">{fmtNum(info.count)} components</Badge>
+                {!info.available && <Badge tone="warn">not installed</Badge>}
+                {alwaysOn && <span className="hint">always on</span>}
+              </label>
+            );
+          })}
+          <p className="hint" style={{ margin: 0 }}>
+            A pack whose package is missing still appears in the editor, greyed, with the exact{" "}
+            <code className="mono">pip install "sksurrogate[…]"</code> command.
+          </p>
+        </div>
+      )}
+    </Card>
+  );
+}
+
 export default function SettingsPage() {
   const { task } = useTask();
 
@@ -465,6 +544,7 @@ export default function SettingsPage() {
       <SharingCard />
       <UsersCard />
       <ApiBaseCard />
+      <ComponentLibrariesCard />
       <ComputeCard />
       <DangerZoneCard />
       <ServerCard />

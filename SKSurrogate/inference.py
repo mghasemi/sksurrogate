@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pandas as pd
 
+from .dtypes import dtypes_agree
 from .modelbundle import ModelBundle, load_bundle
 
 
@@ -52,7 +53,10 @@ def _validate_input(bundle, frame):
         if column not in frame:
             continue
         expected_dtype = schema[column].get("dtype") if isinstance(schema[column], dict) else None
-        if expected_dtype is not None and str(frame[column].dtype) != expected_dtype:
+        # Compare tokens through ``dtypes_agree``: a text column is spelled
+        # ``object``/``string`` on pandas 2 and ``str`` on pandas 3, and a bundle
+        # has to serve across that change (see SKSurrogate.dtypes).
+        if expected_dtype is not None and not dtypes_agree(str(frame[column].dtype), expected_dtype):
             errors.append(
                 "column %r has dtype %r; expected %r"
                 % (column, str(frame[column].dtype), expected_dtype)
