@@ -556,7 +556,32 @@ before its positional indexing.
 
 ### Remaining
 
-- Drive the SPA live (toggle a pack in Settings, confirm a hidden pack's card
-  still renders and submits) and attach a screenshot — the repo's rule for a
-  UI-visible change.
-- Mirror the plan into Vikunja if the owner wants tracker parity.
+Nothing in the plan's scope. Deferred on purpose: D4 (a `frame: raw` directive so
+feature-engine's categorical encoders can run) and any tracker mirroring.
+
+### Live UI verification (2026-12-08)
+
+Built SPA + API served from a scratch root on `127.0.0.1:8019`
+(`SKSURROGATE_WEBUI_DIST=$PWD/webui/dist`), with a 120-row demo dataset
+registered so the Experiments page had a task:
+
+- **Settings / Audit → Component libraries** renders all nine packs with counts
+  (`feature-engine 15`, `scikit-lego 14`, `scikit-learn 16`, …), "always on" on
+  the three core packs and a *not installed* badge on TabICL.
+- Unchecking feature-engine writes `["feature-engine"]` to
+  `localStorage['sksurrogate_hidden_libraries']` and the toggle re-renders
+  immediately.
+- In **Experiments → Advanced → Visual** the pack selector lists exactly the
+  visible packs (no `feature-engine` option while hidden) and the panel drops
+  its 15 rows.
+- **Hiding is a view, verified:** with the pack hidden, a search space pasted into
+  the Raw tab that names `feature_engine.imputation.mean_median.MeanMedianImputer`
+  still renders its card beside `Ridge Regression`, and the Raw tab still emits
+  the same `feature_engine...` block — nothing was stripped or migrated.
+- A layout defect was found and fixed on the way: the pack rows used `.row`,
+  whose `> * { flex: 1; min-width: 130px }` wrapped "always on" onto a second
+  line and doubled the row height; they now use the existing `.radio-row` group
+  style (all children on one line, 23 px rows).
+
+Screenshot: `.hermes/reports/2026-12-08_component-libraries-audition/settings-component-libraries.png`
+(local-only evidence; the docs figure in `ui-manual.rst` stays as it is).
