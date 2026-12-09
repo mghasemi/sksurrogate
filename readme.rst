@@ -358,6 +358,11 @@ non-commercial terms — TabPFN's ``V3_5`` checkpoints sit behind browser licens
 acceptance, with commercial use routed to Prior Labs sales. Neither ships as an
 extra or a catalog row; install and license them yourself if they fit your use.
 
+The Docker image and CI stay torch-free: the base image installs no TabICL. To
+use the foundation-model rows in a container, build it with
+``--build-arg EXTRAS="tabicl"`` (that build gains a multi-GB ``torch`` install
+and needs network access on the first fit).
+
 Dependencies
 ----------------
 ``SKSurrogate`` depends on `NumPy <http://www.numpy.org/>`_,

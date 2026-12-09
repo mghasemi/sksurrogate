@@ -62,7 +62,10 @@ for non-local
 use; set ``SKSURROGATE_REQUIRE_AUTH=1`` to require an identity — a shared key, a
 per-user API key, a browser session, or the one-shot administrator bootstrap —
 and to make a deployment with none of those refuse to start. Use
-``--build-arg EXTRAS="..."`` to add optional packages.
+``--build-arg EXTRAS="..."`` to add optional packages. The published image
+stays torch-free; the foundation-model rows need
+``--build-arg EXTRAS="tabicl"`` at build time, which adds a multi-GB ``torch``
+install (and a first-fit download of the TabICL checkpoints).
 
 Artifact versions
 =================

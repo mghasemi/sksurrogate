@@ -44,7 +44,9 @@ RUN apt-get update \
 # needs here is an extra in setup.py.
 COPY requirements*.txt /tmp/
 RUN pip install --no-cache-dir -r /tmp/requirements.txt
-# Optional extras, e.g. --build-arg EXTRAS="jupyter nbformat"
+# Optional extras, e.g. --build-arg EXTRAS="jupyter nbformat", or
+# EXTRAS="tabicl" for the foundation-model rows (adds multi-GB torch; the
+# base image deliberately stays torch-free).
 ARG EXTRAS=""
 RUN if [ -n "$EXTRAS" ]; then pip install --no-cache-dir $EXTRAS; fi
 WORKDIR /app

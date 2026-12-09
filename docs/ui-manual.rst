@@ -67,7 +67,9 @@ non-root user, reports health at ``/api/health``, and keeps data in the named
 volume ``sksurrogate-data`` (``/data``). Set ``SKSURROGATE_API_KEY`` for any
 non-local deployment. Optional Python packages can be added at build time with
 ``--build-arg EXTRAS="pkg1 pkg2"`` (for example ``EXTRAS="httpx mcp"`` to make
-the ``sksurrogate-mcp`` console script usable inside the image).
+the ``sksurrogate-mcp`` console script usable inside the image, or
+``EXTRAS="tabicl"`` to add the foundation-model rows — a multi-GB ``torch``
+install).
 
 .. note::
 
