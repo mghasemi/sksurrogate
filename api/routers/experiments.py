@@ -103,6 +103,13 @@ class RunExperimentRequest(BaseModel):
     #: which leaves room for the final refit and bundle write. A budget is the
     #: only way to bound a candidate whose fit never returns.
     time_limit_s: int | None = Field(default=None, gt=0)
+    #: Per-candidate wall-clock cap, in seconds (0/None disables it). The
+    #: candidate's cross-validation fits run in joblib workers; when the batch
+    #: exceeds this cap those workers are terminated, the candidate is recorded
+    #: as ``timed_out`` and the search continues. This is what keeps one
+    #: pathological fit (an ill-conditioned SVC, a non-converging solver) from
+    #: consuming the whole job budget.
+    fit_timeout_s: int | None = Field(default=300, ge=0)
 
     @model_validator(mode="before")
     @classmethod
@@ -299,6 +306,7 @@ def submit_experiment(task_name, body, *, checkpoint_job_id=None, run_id=None):
                 resume=checkpoint_job_id is not None,
                 label=body.label,
                 time_limit=body.time_limit_s,
+                fit_timeout=body.fit_timeout_s,
                 frame_mode=frame_mode,
             )
             bundles_dir = settings.task_bundles_dir(task_name)
@@ -402,6 +410,8 @@ class OptimizePipelineRequest(BaseModel):
     label: str | None = None  # optional human name for the job and its bundle
     #: Wall-clock budget for the run, in seconds; see ``RunExperimentRequest``.
     time_limit_s: int | None = Field(default=None, gt=0)
+    #: Per-candidate wall-clock cap; see ``RunExperimentRequest.fit_timeout_s``.
+    fit_timeout_s: int | None = Field(default=300, ge=0)
 
 
 @router.post("/{task_name}/optimize-pipeline")
@@ -449,6 +459,7 @@ def submit_optimize_pipeline(task_name, body, *, checkpoint_job_id=None, run_id=
                 resume=checkpoint_job_id is not None,
                 label=body.label,
                 time_limit=body.time_limit_s,
+                fit_timeout=body.fit_timeout_s,
                 frame_mode=frame_mode,
             )
             bundles_dir = settings.task_bundles_dir(task_name)

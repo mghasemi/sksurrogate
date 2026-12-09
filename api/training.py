@@ -1598,6 +1598,7 @@ def fit_experiment_bundle(
     n_jobs=None,
     label=None,
     time_limit=None,
+    fit_timeout=None,
     frame_mode=None,
 ):
     """Run an AML/EOA pipeline search and wrap the best fitted pipeline into a ``ModelBundle``.
@@ -1727,6 +1728,7 @@ def fit_experiment_bundle(
         callbacks=[logs.trial_callback],
         n_jobs=n_jobs,
         time_limit=time_limit,
+        fit_timeout=fit_timeout,
         # Cooperative pause/cancel: checked between candidate evaluations.
         stop_check=control.stop_requested,
         frame_native=is_frame_native if frame_mode == FRAME_RAW else None,
@@ -1935,6 +1937,7 @@ def fit_pipeline_bundle(
     resume=False,
     label=None,
     time_limit=None,
+    fit_timeout=None,
     frame_mode=None,
 ):
     """Optimize one explicit pipeline structure and wrap the result into a ``ModelBundle``.
@@ -2021,6 +2024,7 @@ def fit_pipeline_bundle(
         cv=cv if cv is not None else 3,
         callbacks=[logs.trial_callback],
         time_limit=time_limit,
+        fit_timeout=fit_timeout,
         stop_check=control.stop_requested,
         frame_native=is_frame_native if frame_mode == FRAME_RAW else None,
         **stacking,

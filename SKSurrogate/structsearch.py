@@ -1291,6 +1291,7 @@ class SurrogateRandomCV(BaseSearchCV):
             ineqs=(),
             init=None,
             time_limit=None,
+            fit_timeout=None,
             max_evals=None,
             random_state=None,
             cpu_limit=None,
@@ -1347,6 +1348,16 @@ class SurrogateRandomCV(BaseSearchCV):
         self.Continue = resolved_continue
         self.max_itr_no_prog = max_itr_no_prog
         self.time_limit = time_limit
+        #: Per-candidate wall-clock cap, in seconds. A candidate's CV fits run in
+        #: joblib workers; when the batch exceeds this, joblib raises
+        #: ``TimeoutError`` and terminates those workers, the candidate is
+        #: recorded as ``timed_out`` and the search continues. ``None``/``0``
+        #: disables the cap. This is what stops one pathological fit (an
+        #: ill-conditioned SVC, a non-converging L-BFGS) from consuming the whole
+        #: job budget; the job-level deadline remains the backstop.
+        if fit_timeout is not None and float(fit_timeout) < 0:
+            raise ValueError("fit_timeout must be non-negative or None")
+        self.fit_timeout = float(fit_timeout) if fit_timeout else None
         self.max_evals = max_evals
         self.cpu_limit = cpu_limit
         self.memory_limit = memory_limit
@@ -1710,7 +1721,9 @@ class SurrogateRandomCV(BaseSearchCV):
         from sklearn.metrics import check_scoring
         from sklearn.model_selection import check_cv
         from sklearn.model_selection._validation import _fit_and_score
+        from time import perf_counter
 
+        fit_started = perf_counter()
         self._validate_search_space()
         self._validate_pipeline_structure()
         if isinstance(self.scoring, dict):
@@ -1972,10 +1985,25 @@ class SurrogateRandomCV(BaseSearchCV):
                         "fold": fold,
                     }
 
+            candidate_timeout = self.fit_timeout
+            if candidate_timeout is not None and self.time_limit is not None:
+                remaining = float(self.time_limit) - (perf_counter() - fit_started)
+                candidate_timeout = min(candidate_timeout, max(remaining, 0.1))
+            parallel_jobs = self.n_jobs
+            if candidate_timeout is not None:
+                # ``timeout`` is only honoured by a parallel backend. On a
+                # single-core machine (or an explicit ``n_jobs=1``) joblib would
+                # silently fall back to SequentialBackend and the cap would not
+                # exist; two workers is the smallest real backend.
+                from joblib import effective_n_jobs
+
+                if effective_n_jobs(parallel_jobs) <= 1:
+                    parallel_jobs = 2
             try:
-                scores = Parallel(n_jobs=self.n_jobs,
+                scores = Parallel(n_jobs=parallel_jobs,
                                   verbose=self.verbose,
-                                  pre_dispatch=self.pre_dispatch
+                                  pre_dispatch=self.pre_dispatch,
+                                  timeout=candidate_timeout,
                                   )(delayed(parallel_fit_score)(clone(self.estimator),
                                                                 cand_params_=cand_params,
                                                                 X=X,
@@ -1990,12 +2018,22 @@ class SurrogateRandomCV(BaseSearchCV):
                                                                 )
                                     for fold, (train, test) in enumerate(cv_dat))
             except Exception as exc:
+                from multiprocessing import TimeoutError as WorkerTimeoutError
+
+                timed_out = isinstance(exc, (TimeoutError, WorkerTimeoutError))
+                failure_type = "CandidateTimeout" if timed_out else exc.__class__.__name__
+                message = (
+                    "Candidate exceeded its %.0f s fit timeout"
+                    % (candidate_timeout or 0.0)
+                    if timed_out
+                    else str(exc)
+                )
                 scores = ({
                     "score": None,
                     "error": repr(exc),
                     "duration": 0.0,
-                    "failure_type": exc.__class__.__name__,
-                    "failure_message": str(exc),
+                    "failure_type": failure_type,
+                    "failure_message": message,
                     "failure_traceback": repr(exc),
                     "fold": None,
                 },)
@@ -2036,10 +2074,13 @@ class SurrogateRandomCV(BaseSearchCV):
                 self.evaluation_history_.append(record)
                 _notify_trial(record)
                 return float("inf")
+            candidate_timed_out = any(
+                result.get("failure_type") == "CandidateTimeout" for result in scores
+            )
             record = {
                 "params": cand_params.copy(),
                 "score": -score if n_test else None,
-                "status": "complete" if n_test else "failed",
+                "status": "complete" if n_test else ("timed_out" if candidate_timed_out else "failed"),
                 "duration": perf_counter() - started,
                 "fold_duration": sum(durations),
                 "error": "; ".join(errors) if errors else None,

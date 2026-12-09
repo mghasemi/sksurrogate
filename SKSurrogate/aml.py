@@ -580,6 +580,7 @@ class AML(BaseEstimator):
             n_jobs=-1,
             random_state=None,
             time_limit=None,
+            fit_timeout=None,
             max_evals=None,
             cpu_limit=None,
             memory_limit=None,
@@ -694,6 +695,9 @@ class AML(BaseEstimator):
         self.n_jobs = n_jobs
         self.random_state = random_state
         self.time_limit = time_limit
+        if fit_timeout is not None and float(fit_timeout) < 0:
+            raise ValueError("fit_timeout must be non-negative or None")
+        self.fit_timeout = float(fit_timeout) if fit_timeout else None
         self._uses_default_max_evals = max_evals is None
         self.max_evals = 20 if max_evals is None and preset is not None else max_evals
         self._apply_resource_limits()
@@ -1423,6 +1427,7 @@ class AML(BaseEstimator):
             "memory_limit": self.memory_limit,
             "random_state": self.random_state,
             "time_limit": self.time_limit,
+            "fit_timeout": self.fit_timeout,
             "max_evals": self.max_evals,
             "forbidden": self.forbidden,
             "conditional": self.conditional,
@@ -1817,6 +1822,7 @@ class AML(BaseEstimator):
                 warm_start=self.resume,
                 n_jobs=self.n_jobs,
                 time_limit=self.time_limit,
+                fit_timeout=self.fit_timeout,
                 max_evals=self.max_evals,
                 random_state=self.random_state,
                 forbidden=pipeline_forbidden,
