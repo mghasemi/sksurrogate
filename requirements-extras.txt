@@ -11,6 +11,7 @@
 #   eli5, skrebate                  -> [explain]
 #   imbalanced-learn                -> [imbalance]
 #   matplotlib                      -> [plots]
+#   tabicl                          -> [tabicl]  (standalone: pulls torch, not in [estimators]/[all])
 lightgbm>=4.6
 xgboost>=2.1
 rgf-python>=3.12.0
@@ -20,3 +21,4 @@ eli5
 skrebate
 imbalanced-learn
 matplotlib
+tabicl>=2.2.1

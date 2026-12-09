@@ -52,6 +52,10 @@ _XGBOOST = ["xgboost>=2.1"]
 # release 3.12.0, 2022). On Linux/aarch64 and Apple Silicon pip falls back to
 # the sdist, which needs a C++ toolchain — keep it an explicit opt-in.
 _RGF = ["rgf-python>=3.12.0"]
+# TabICL (tabular foundation model, BSD-3-Clause). Standalone extra on purpose:
+# it pulls torch>=2.5 transitively, so it must stay out of [estimators] and out
+# of the deliberately torch-free [all] tier.
+_TABICL = ["tabicl>=2.2.1"]
 
 _ESTIMATORS = _LIGHTGBM + _XGBOOST + _RGF + ["category-encoders"]
 _SENSITIVITY = ["SALib"]
@@ -110,6 +114,7 @@ setup(
         "lightgbm": list(_LIGHTGBM),
         "xgboost": list(_XGBOOST),
         "rgf": list(_RGF),
+        "tabicl": list(_TABICL),
         "gbm": _LIGHTGBM + _XGBOOST,
         "estimators": list(_ESTIMATORS),
         # ---- feature support ---------------------------------------------

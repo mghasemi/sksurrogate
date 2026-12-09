@@ -38,6 +38,7 @@ from SKSurrogate.deps import (
         ("xgboost", "xgboost"),
         ("lightgbm", "lightgbm"),
         ("rgf.sklearn", "rgf"),
+        ("tabicl.tabicl_classifier", "tabicl"),
         ("SALib.sample", "sensitivity"),
         ("eli5.sklearn", "explain"),
         ("skrebate", "explain"),
@@ -186,6 +187,11 @@ def test_aml_get_class_names_the_extra(monkeypatch):
     assert 'pip install "sksurrogate[lightgbm]"' in str(excinfo.value)
 
 
+def test_extra_for_tabicl_backend() -> None:
+    """TabICL is a foundation model: its own extra, resolved by module root."""
+    assert extra_for("tabicl.tabicl_classifier") == "tabicl"
+
+
 def test_aml_types_names_the_extra(monkeypatch):
     """``AML.types()`` resolves catalog FQNs; a missing backend is explained."""
     from SKSurrogate.aml import AML
@@ -204,6 +210,26 @@ def test_aml_types_names_the_extra(monkeypatch):
     with pytest.raises(MissingOptionalDependency) as excinfo:
         aml.types()
     assert 'sksurrogate[rgf]' in str(excinfo.value)
+
+
+def test_aml_types_names_the_tabicl_extra(monkeypatch):
+    """A missing TabICL backend points at its standalone extra, not [all]."""
+    from SKSurrogate.aml import AML
+
+    real_import = importlib.import_module
+
+    def fake_import(name, *args, **kwargs):
+        if name.startswith("tabicl"):
+            raise ModuleNotFoundError(f"No module named '{name}'", name=name)
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(deps.importlib, "import_module", fake_import)
+
+    aml = AML(config={"sklearn.ensemble.RandomForestClassifier": {"n_estimators": 10}})
+    aml.config["tabicl.tabicl_classifier.TabICLClassifier"] = {}
+    with pytest.raises(MissingOptionalDependency) as excinfo:
+        aml.types()
+    assert 'sksurrogate[tabicl]' in str(excinfo.value)
 
 
 # --------------------------------------------------------------------------

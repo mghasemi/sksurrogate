@@ -48,6 +48,9 @@ EXTRA_FOR_MODULE: dict[str, str] = {
     "lightgbm": "lightgbm",
     "xgboost": "xgboost",
     "rgf": "rgf",
+    # TabICL is a tabular foundation model: standalone extra (its torch
+    # dependency is too heavy for [estimators] and the torch-free [all] tier).
+    "tabicl": "tabicl",
     "category_encoders": "categorical",
     "SALib": "sensitivity",
     "eli5": "explain",
