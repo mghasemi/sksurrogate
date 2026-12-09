@@ -48,7 +48,7 @@ Packaging follows the same split
 
 The published wheel is the **core**. Heavier capabilities are extras
 (``pip install "sksurrogate[benchmark]"``, ``[mcp]``, ``[xgboost]``, ``[tabicl]``,
-…), and a missing optional backend raises an actionable message naming the extra
+``[components]``, …), and a missing optional backend raises an actionable message naming the extra
 that installs it. ``[tabicl]`` is its own extra rather than part of
 ``[estimators]`` for the reason ``[automl]`` is separate from the rest: it brings
 ``torch``, and the ``[all]`` tier that CI and the Docker image install stays

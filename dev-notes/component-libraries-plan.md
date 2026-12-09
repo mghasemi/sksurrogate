@@ -556,8 +556,11 @@ before its positional indexing.
 
 ### Remaining
 
-Nothing in the plan's scope. Deferred on purpose: D4 (a `frame: raw` directive so
-feature-engine's categorical encoders can run) and any tracker mirroring.
+Nothing in this document's scope. The four items this work left open — the
+raw-frame directive for feature-engine's categorical encoders, constructor
+arguments in the catalog, the metrics/splitter surfaces, and the 0.9.0 release
+mechanics — are planned in `dev-notes/component-libraries-next-plan.md`, which
+also carries the structural-change register and the decisions they are gated on.
 
 ### Live UI verification (2026-12-08)
 

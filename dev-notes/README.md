@@ -32,6 +32,7 @@ it, it belongs in `docs/`, not here.
 | `ui-gap-implementation-plan.md` | Phase-by-phase gap closure between library/API and UI (Phases 1–4) |
 | `visual-search-space-editor-plan.md` | Visual search-space editor design (Experiments → Advanced) |
 | `component-libraries-plan.md` | Optional component packs (feature-engine, scikit-lego) for the visual editor: assessment, catalog rows, audit harness |
+| `component-libraries-next-plan.md` | What that work left open: raw-frame mode for feature-engine encoders, constructor args, metrics/splitter surfaces, 0.9.0 release |
 | `mlops-roadmap.md` | MLOps roadmap and phase history |
 | `phase9.rst` | Execution, CI/CD and job-lifecycle operations plan |
 | `phase10.rst` | Documentation and release-hardening plan |
