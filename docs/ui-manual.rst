@@ -586,7 +586,7 @@ CV folds multiply it. Seeded refits are bitwise identical on CPU.
 
 Without the extra the two rows still appear in the library, greyed and marked
 *needs install*, with the exact command — ``pip install "sksurrogate[tabicl]"``
-— and an **Add** button that stays disabled. Install it into the API's
+— and a disabled button labelled **Unavailable**. Install it into the API's
 environment and reload the page; the rows become selectable without restarting
 the process.
 
