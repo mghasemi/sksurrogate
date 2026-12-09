@@ -140,10 +140,12 @@ Job control and timeouts
 * **Added:** ``SKSURROGATE_JOB_CANCEL_GRACE_S`` (default ``2``) separates the
   cancel grace from ``SKSURROGATE_JOB_STOP_GRACE_S`` (pause/deadline).
 * **Added:** a per-candidate fit cap, ``fit_timeout_s`` in the experiment and
-  optimize-pipeline requests (default ``300``; ``0`` disables). Joblib
-  terminates the candidate's workers on expiry, the candidate is recorded as
-  ``timed_out``, and the search continues — one pathological fit no longer
-  consumes the whole run. The library keeps ``fit_timeout=None`` as its default.
+  optimize-pipeline requests (default ``300``; ``0`` disables). The Experiments
+  → Run settings form exposes it as **Per-fit timeout (s)** next to the
+  whole-run **Time budget (s)**. Joblib terminates the candidate's workers on
+  expiry, the candidate is recorded as ``timed_out``, and the search continues —
+  one pathological fit no longer consumes the whole run. The library keeps
+  ``fit_timeout=None`` as its default.
 * **Added:** ``requires_scaling`` on the SVC/SVR catalog rows and an editor
   warning when no scaler precedes them. Presets scale numerics per fold; a
   custom search space does not. This is the cheap preventive half of the same

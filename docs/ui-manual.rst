@@ -737,11 +737,13 @@ never converges — still has a horizon. A run stopped this way is ``timed_out``
 ``failed``, and can be resumed with a larger ceiling; the doubling and the two budgets are
 described under *Runtime budgets* in :doc:`controlplane`.
 
-Independently of the run ceiling, each candidate's cross-validation batch is capped at
-**300 s** by default (``fit_timeout_s``): a fit that exceeds it is terminated, recorded as
-``timed_out``, and the search continues with the next candidate, so one pathological
-model does not consume the run. Set ``fit_timeout_s`` to ``0`` in the API request to
-disable the cap for unusually slow but legitimate fits.
+The two limits are separate fields in Run settings. **Time budget (s) — whole run**
+is the ceiling for the entire search (blank = server default). **Per-fit timeout (s)**
+(default ``300``) is the cap for one candidate's cross-validation batch: an overrun is
+recorded as ``timed_out``, the candidate's workers are terminated, and the search
+continues with the next candidate, so one pathological model does not consume the run.
+Set it to ``0`` or leave it blank to disable the cap for unusually slow but legitimate
+fits.
 
 While a run is in flight the page is no longer silent:
 

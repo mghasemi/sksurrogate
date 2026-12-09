@@ -2671,8 +2671,13 @@ export interface RunExperimentRequest {
   label?: string | null;
   /** Wall-clock budget for the run in seconds: the search stops itself at this
    *  limit and keeps its best result, and the job is terminated at twice the
-   *  limit. Empty/omitted means the server default. */
+   *  limit. Empty/omitted means the server default. This is the *whole run*,
+   *  not one fit. */
   time_limit_s?: number | null;
+  /** Per-candidate wall-clock cap in seconds for the cross-validation batch.
+   *  A candidate that exceeds it is recorded as `timed_out` and the search
+   *  continues. `0`/`null` disables; the API default is 300. */
+  fit_timeout_s?: number | null;
 }
 
 export interface ExperimentTopPipeline {

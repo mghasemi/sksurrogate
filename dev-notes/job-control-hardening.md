@@ -103,9 +103,9 @@ fold with `fit_timeout=0.3`; two candidates time out, the search returns with
 
 ## 5. Open / follow-up
 
-* The UI does not expose `fit_timeout_s` as a form field yet; the API default is
-  active and the value is recorded in `resume.request`. Add a Run-settings input
-  if users need to tune it.
+* The Experiments → Run settings form now exposes **Per-fit timeout (s)** next to
+  **Time budget (s) — whole run**; the API still defaults `fit_timeout_s=300`
+  for clients that omit it, and `0`/blank disables the cap.
 * The interrupt still cannot reach inside a single C call; the process boundary
   is the mechanism. A future per-fit sandbox could let the search keep more of
   the job, but the current cap (P2) already bounds the wasted work.

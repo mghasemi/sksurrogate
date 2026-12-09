@@ -170,6 +170,10 @@ export default function ExperimentsPage() {
   const [numParents, setNumParents] = useState(4);
   /** Empty string means "use the server's default deadline". */
   const [timeBudget, setTimeBudget] = useState<string>("");
+  // Per-candidate cap; separate from the whole-run ``timeBudget``. Empty means
+  // no cap (the API default is 300 when the field is omitted; the UI sends null
+  // only when the user deliberately blanks it).
+  const [fitTimeout, setFitTimeout] = useState<string>("300");
   const [trainPartition, setTrainPartition] = useState("");
   const [scoring, setScoring] = useState("");
   const [backend, setBackend] = useState<"local" | "dask">("local");
@@ -441,6 +445,10 @@ export default function ExperimentsPage() {
         strategy,
         label: experimentLabel.trim() || null,
         time_limit_s: timeBudget.trim() ? Number(timeBudget) : null,
+        fit_timeout_s:
+          fitTimeout.trim() && Number.isFinite(Number(fitTimeout))
+            ? Number(fitTimeout)
+            : null,
       };
       return { ...(await runExperiment(task, body)), taskName: task };
     },
@@ -748,7 +756,7 @@ export default function ExperimentsPage() {
             <input type="number" min={2} value={numParents} onChange={(e) => setNumParents(Number(e.target.value))} />
           </div>
           <div className="field">
-            <label>Time budget (s)</label>
+            <label>Time budget (s) — whole run</label>
             <input
               type="number"
               min={1}
@@ -757,8 +765,23 @@ export default function ExperimentsPage() {
               onChange={(e) => setTimeBudget(e.target.value)}
             />
             <span className="hint">
-              Wall-clock ceiling for the run: the search stops at this limit and keeps its best result; the job is
-              terminated at twice the limit. Blank uses the server default.
+              Whole-run ceiling: the search stops at this limit and keeps its best result; the job is terminated at
+              twice the limit. This is not a per-fit limit — see the next field. Blank uses the server default.
+            </span>
+          </div>
+          <div className="field">
+            <label>Per-fit timeout (s)</label>
+            <input
+              type="number"
+              min={0}
+              placeholder="300"
+              value={fitTimeout}
+              onChange={(e) => setFitTimeout(e.target.value)}
+            />
+            <span className="hint">
+              Cap for one candidate's cross-validation batch: an overrun is recorded as <code>timed_out</code> and the
+              search moves on. <code>0</code> or blank disables it; the default is 300 s. Separate from the whole-run
+              budget.
             </span>
           </div>
           <div className="field">
