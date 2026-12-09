@@ -560,7 +560,11 @@ has two sub-tabs:
   up to 16× a plain fit per stacked step). A summary line counts components, free
   parameters and pins; the maximum number of components per generated pipeline
   is set in Run settings → Max pipeline length. If the underlying JSON has
-  errors, the Visual tab says so and points to the Raw tab.
+  errors, the Visual tab says so and points to the Raw tab. Scale-sensitive
+  estimators (``SVC``, ``SVR``) are flagged: if no ``StandardScaler`` (or
+  another scaler) precedes one, its card warns that a custom search space does
+  not scale numerics automatically and that an unscaled SVC can run for hours.
+  Presets add the fold-local scaler themselves.
 * **Raw** — the same document as editable JSON: keys are fully-qualified
   estimator class names and values map hyperparameters to real / integer /
   categorical specs (the card's subtitle states this contract). It is where
@@ -732,6 +736,12 @@ a single fit that cannot be interrupted — an RBF ``SVC`` on a large fold, a so
 never converges — still has a horizon. A run stopped this way is ``timed_out``, not
 ``failed``, and can be resumed with a larger ceiling; the doubling and the two budgets are
 described under *Runtime budgets* in :doc:`controlplane`.
+
+Independently of the run ceiling, each candidate's cross-validation batch is capped at
+**300 s** by default (``fit_timeout_s``): a fit that exceeds it is terminated, recorded as
+``timed_out``, and the search continues with the next candidate, so one pathological
+model does not consume the run. Set ``fit_timeout_s`` to ``0`` in the API request to
+disable the cap for unusually slow but legitimate fits.
 
 While a run is in flight the page is no longer silent:
 

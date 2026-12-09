@@ -127,6 +127,28 @@ Confusion-rate scorers
   a ``sensitive_feature`` column remain deferred (they are a data-contract
   change, not a dropdown entry).
 
+Job control and timeouts
+~~~~~~~~~~~~~~~~~~~~~~~~
+
+* **Changed:** a deployed API (``SKSURROGATE_MODE=dev`` or ``prod``) now runs
+  experiment jobs in a child process by default. A cooperative stop cannot
+  interrupt a fit inside a C extension — an un-scaled ``SVC`` is the concrete
+  case — so Stop used to wait for the current fit to return. The parent now
+  terminates the child's whole process group (joblib/loky workers included)
+  after a grace: 20 s for ``pause`` (enough to checkpoint) and 2 s for
+  ``cancel``. ``thread`` remains the fallback for the embedded/test path.
+* **Added:** ``SKSURROGATE_JOB_CANCEL_GRACE_S`` (default ``2``) separates the
+  cancel grace from ``SKSURROGATE_JOB_STOP_GRACE_S`` (pause/deadline).
+* **Added:** a per-candidate fit cap, ``fit_timeout_s`` in the experiment and
+  optimize-pipeline requests (default ``300``; ``0`` disables). Joblib
+  terminates the candidate's workers on expiry, the candidate is recorded as
+  ``timed_out``, and the search continues — one pathological fit no longer
+  consumes the whole run. The library keeps ``fit_timeout=None`` as its default.
+* **Added:** ``requires_scaling`` on the SVC/SVR catalog rows and an editor
+  warning when no scaler precedes them. Presets scale numerics per fold; a
+  custom search space does not. This is the cheap preventive half of the same
+  failure (10,000 rows, unscaled features, ``gamma="scale"``).
+
 Not bundled
 ~~~~~~~~~~~
 
