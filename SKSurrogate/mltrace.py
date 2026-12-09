@@ -32,6 +32,7 @@ from peewee import (
 )
 from datetime import datetime
 
+from .dtypes import dtypes_agree
 from .forecast_metrics import BASELINE_METHODS
 
 from .temporal import (
@@ -1233,7 +1234,7 @@ class mltrack(object):
                     continue
                 raise ValueError("Dataset schema mismatch: missing column '%s'." % column)
             actual = source_df[column]
-            if str(actual.dtype) != expected["dtype"]:
+            if not dtypes_agree(str(actual.dtype), expected["dtype"]):
                 raise ValueError(
                     "Column '%s' has dtype '%s' but expected '%s'." % (
                         column,

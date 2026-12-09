@@ -8,6 +8,8 @@ import pandas as pd
 
 from sklearn.metrics import accuracy_score, mean_absolute_error, mean_squared_error
 
+from .dtypes import dtypes_agree
+
 
 def _schema(frame):
     return {
@@ -824,7 +826,9 @@ def drift_report(
             column: {"reference": reference_schema[column]["dtype"], "current": current_schema[column]["dtype"]}
             for column in reference_columns
             if column in current_schema
-            and reference_schema[column]["dtype"] != current_schema[column]["dtype"]
+            # Text columns are spelled object/string/str depending on the pandas
+            # version; that is not drift (see SKSurrogate.dtypes).
+            and not dtypes_agree(reference_schema[column]["dtype"], current_schema[column]["dtype"])
         },
     }
     quality = {

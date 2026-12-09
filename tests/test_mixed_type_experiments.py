@@ -29,6 +29,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 from api.config import settings  # noqa: E402
 from api.main import app  # noqa: E402
 from SKSurrogate import load_bundle  # noqa: E402
+from SKSurrogate.dtypes import TEXT_DTYPE_TOKENS  # noqa: E402
 from SKSurrogate.DataProcess import (  # noqa: E402
     ArrayAsFrame,
     FoldLocalDataPreprocessor,
@@ -385,9 +386,12 @@ def test_raw_frame_search_runs_the_encoder_and_serves_the_raw_column(client):
     bundle = load_bundle(
         settings.task_bundles_dir("rawframe") / (result["model_version"] + ".bundle")
     )
-    # Serving contract: the bundle schema keeps the raw categorical column.
+    # Serving contract: the bundle schema keeps the raw categorical column. The
+    # dtype token is pandas' own spelling for a text column — ``object``/``string``
+    # on pandas 2, ``str`` on pandas 3 — so assert the class, not the spelling
+    # (SKSurrogate.dtypes owns the mapping).
     assert "surname" in bundle.schema
-    assert bundle.schema["surname"]["dtype"] in ("object", "string")
+    assert bundle.schema["surname"]["dtype"] in TEXT_DTYPE_TOKENS
     record_metadata = bundle.metadata["reproducibility"]
     assert record_metadata["configuration"]["frame"] == "raw"
     assert record_metadata["configuration"]["cat_cols"] is None
