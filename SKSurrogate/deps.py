@@ -69,6 +69,28 @@ EXTRA_FOR_MODULE: dict[str, str] = {
 
 _INSTALL_HINT = 'pip install "sksurrogate[{extra}]"'
 
+#: Extras that ``pip install "sksurrogate[all]"`` actually provides. The
+#: all-tier in ``setup.py`` deliberately leaves out the heavy torch-dependent
+#: extras (``automl``, ``tabicl``) and the developer extras, so naming ``[all]``
+#: as a remedy for those would be wrong advice. Keep in sync with ``setup.py``.
+_EXTRAS_IN_ALL: frozenset[str] = frozenset(
+    {
+        "lightgbm",
+        "xgboost",
+        "rgf",
+        "gbm",
+        "categorical",
+        "sensitivity",
+        "explain",
+        "imbalance",
+        "plots",
+        "dask",
+        "api",
+        "ui",
+        "benchmark",
+    }
+)
+
 
 class MissingOptionalDependency(ImportError):
     """An optional package is required by the requested feature but absent.
@@ -92,7 +114,8 @@ class MissingOptionalDependency(ImportError):
             message += f"\nInstall it with: {_INSTALL_HINT.format(extra=extra)}"
         else:
             message += f"\nInstall it with: pip install {self.requirement}"
-        message += "\nOr install every supported backend at once: pip install \"sksurrogate[all]\""
+        if extra and extra in _EXTRAS_IN_ALL:
+            message += "\nOr install every supported backend at once: pip install \"sksurrogate[all]\""
         super().__init__(message)
 
 
