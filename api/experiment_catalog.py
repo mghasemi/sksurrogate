@@ -138,6 +138,33 @@ EXPERIMENT_COMPONENTS: list[dict[str, object]] = [
             "reg_depth": {"type": "integer", "low": 1, "high": 5},
         },
     },
+    {
+        "fqn": "tabicl.TabICLClassifier",
+        "name": "TabICLv2 (clf)",
+        "role": "estimator",
+        "task": "classification",
+        "preselected": False,
+        "description": (
+            "In-context tabular foundation model (TabICLv2, BSD-3-Clause); best for ~300-100K rows "
+            "and <=2K features (pretrained on 300-48K rows, 2-100 cols). Needs the [tabicl] extra "
+            "(installs torch); the first fit downloads weights from HF Hub."
+        ),
+        "params": {
+            # Ensemble size: pretrained models are meant to be used as a small
+            # ensemble of in-context passes, not a single deep fit.
+            "n_estimators": {"type": "integer", "low": 1, "high": 16},
+            "feat_shuffle_method": {"type": "categorical", "items": ["none", "shift", "random", "latin"]},
+            # Single strings only: the estimator also accepts a list, which is
+            # not spec-convertible and stays in Raw mode.
+            "norm_methods": {
+                "type": "categorical",
+                "items": ["none", "power", "quantile", "quantile_rtdl", "robust"],
+            },
+            "outlier_threshold": {"type": "real", "low": 2.0, "high": 6.0},
+            "softmax_temperature": {"type": "real", "low": 0.3, "high": 2.0},
+            "class_shuffle_method": {"type": "categorical", "items": ["none", "shift", "random", "latin"]},
+        },
+    },
     # --- regression estimators ------------------------------------------
     {
         "fqn": "sklearn.linear_model.Ridge",
@@ -238,6 +265,27 @@ EXPERIMENT_COMPONENTS: list[dict[str, object]] = [
             "n_tree_search": {"type": "integer", "low": 1, "high": 10},
             "learning_rate": {"type": "real", "low": 0.05, "high": 0.3},
             "reg_depth": {"type": "integer", "low": 1, "high": 5},
+        },
+    },
+    {
+        "fqn": "tabicl.TabICLRegressor",
+        "name": "TabICLv2 (reg)",
+        "role": "estimator",
+        "task": "regression",
+        "preselected": False,
+        "description": (
+            "In-context tabular foundation model (TabICLv2, BSD-3-Clause); best for ~300-100K rows "
+            "and <=2K features (pretrained on 300-48K rows, 2-100 cols). Needs the [tabicl] extra "
+            "(installs torch); the first fit downloads weights from HF Hub."
+        ),
+        "params": {
+            "n_estimators": {"type": "integer", "low": 1, "high": 16},
+            "feat_shuffle_method": {"type": "categorical", "items": ["none", "shift", "random", "latin"]},
+            "norm_methods": {
+                "type": "categorical",
+                "items": ["none", "power", "quantile", "quantile_rtdl", "robust"],
+            },
+            "outlier_threshold": {"type": "real", "low": 2.0, "high": 6.0},
         },
     },
     # --- resamplers (classification only; AML places samplers first) ----

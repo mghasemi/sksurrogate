@@ -613,12 +613,76 @@ def test_components_split_by_task(client):
     rows = client.get("/api/experiments/components").json()["components"]
     clf = [r for r in rows if r.get("task") == "classification"]
     reg = [r for r in rows if r.get("task") == "regression"]
-    # exact curated counts: 8 classifiers + 3 samplers, 8 regressors
-    assert len(clf) == 11 and len(reg) == 8
+    # exact curated counts: 9 classifiers + 3 samplers, 9 regressors
+    # (the TabICLv2 foundation-model rows add one of each)
+    assert len(clf) == 12 and len(reg) == 9
     # a classifier FQN must never appear under regression (and vice versa)
     clf_names = {r["fqn"] for r in clf if r["role"] == "estimator"}
     reg_names = {r["fqn"] for r in reg}
     assert not (clf_names & reg_names)
+
+
+def test_catalog_has_tabicl_rows():
+    """TabICLv2 ships as two ordinary estimator rows, not a special case.
+
+    Both FQNs are top-level attributes of the installed ``tabicl`` package; the
+    catalog splits on dots, so the module root is ``tabicl`` and the row still
+    resolves through the optional-deps machinery.
+    """
+    from typing import Any
+
+    from api.experiment_catalog import EXPERIMENT_COMPONENTS
+
+    rows: list[dict[str, Any]] = EXPERIMENT_COMPONENTS
+    by_fqn = {row["fqn"]: row for row in rows}
+    clf = by_fqn["tabicl.TabICLClassifier"]
+    reg = by_fqn["tabicl.TabICLRegressor"]
+
+    assert clf["role"] == "estimator" and clf["task"] == "classification"
+    assert reg["role"] == "estimator" and reg["task"] == "regression"
+    for row in (clf, reg):
+        # A foundation model is opt-in: the RF/ExtraTrees defaults stay untouched.
+        assert row["preselected"] is False
+        assert "n_estimators" in row["params"]
+        assert "feat_shuffle_method" in row["params"]
+        # The description carries the shipped caps (300-100K rows, <=2K features)
+        # so a user can tell before a first fit that tiny data is out of scope.
+        assert "TabICLv2" in row["description"]
+        assert "300" in row["description"]
+        assert "[tabicl]" in row["description"]
+
+    # The classifier adds the two class-probability axes; the regressor does not.
+    assert clf["params"]["softmax_temperature"] == {"type": "real", "low": 0.3, "high": 2.0}
+    assert clf["params"]["class_shuffle_method"]["items"] == ["none", "shift", "random", "latin"]
+    assert "softmax_temperature" not in reg["params"]
+    assert "class_shuffle_method" not in reg["params"]
+    # Boolean / device / model_path knobs stay out of the search space (Raw mode).
+    for row in (clf, reg):
+        assert not ({"batch_size", "device", "model_path", "use_amp", "kv_cache"} & set(row["params"]))
+
+
+def test_tabicl_rows_unavailable_without_extra(monkeypatch):
+    """tabicl is not installed in the test venv: the rows must say so, and how."""
+    import api.experiment_catalog as catalog
+
+    real = catalog.is_available
+    monkeypatch.setattr(
+        catalog, "is_available", lambda module: False if module == "tabicl" else real(module)
+    )
+    by_fqn = {row["fqn"]: row for row in catalog.annotate_availability()}
+    for fqn in ("tabicl.TabICLClassifier", "tabicl.TabICLRegressor"):
+        assert by_fqn[fqn]["available"] is False
+        assert by_fqn[fqn]["install_extra"] == "tabicl"
+    # The annotation does not leak onto other rows.
+    assert by_fqn["sklearn.linear_model.LogisticRegression"]["available"] is True
+
+
+def test_catalog_validates_with_tabicl():
+    from api.experiment_catalog import validate_catalog
+
+    problems = validate_catalog()
+    assert problems == []
+    assert not [problem for problem in problems if "tabicl" in problem]
 
 
 def test_gradient_boosting_in_catalog(client):
