@@ -41,8 +41,8 @@ def test_every_catalog_row_passes_the_audit():
 
     # The audit must not degenerate into "everything skipped". Stated as an
     # invariant rather than a row count, so it holds in a lean install (core only
-    # => the sklearn and SKSurrogate rows) and in a full one (58 rows): every row
-    # whose pack *is* importable has to have been exercised.
+    # => the sklearn and SKSurrogate rows) and in a full one: every row whose
+    # pack *is* importable has to have been exercised.
     from SKSurrogate.deps import is_available
 
     skipped_but_installed = [
@@ -131,3 +131,30 @@ def test_catalog_rows_all_name_a_known_library():
 
     unmapped = [row["fqn"] for row in EXPERIMENT_COMPONENTS if library_for(str(row["fqn"])) is None]
     assert not unmapped, f"no library mapping for {unmapped}"
+
+
+def test_frame_native_annotation_follows_the_shared_roster():
+    """One roster drives the API, the editor annotation and the tests.
+
+    The catalog carries the ten feature-engine encoder/imputer rows; every one of
+    them must be annotated ``frame_native`` so the frontend never parses class
+    names, and no estimator row may claim to be a frame-native first step.
+    """
+    from SKSurrogate.frame_native import FRAME_NATIVE_COMPONENTS, is_frame_native
+
+    from api.experiment_catalog import EXPERIMENT_COMPONENTS
+
+    rows = {str(row["fqn"]): row for row in EXPERIMENT_COMPONENTS}
+    encoder_rows = {
+        fqn for fqn in rows if fqn.startswith("feature_engine.") and is_frame_native(fqn)
+    }
+    assert len(encoder_rows) == 10, encoder_rows
+    assert encoder_rows <= FRAME_NATIVE_COMPONENTS
+
+    from api.experiment_catalog import annotate_availability
+
+    annotated = {row["fqn"]: row for row in annotate_availability()}
+    for fqn in encoder_rows:
+        assert annotated[fqn]["frame_native"] is True, fqn
+    assert annotated["sklearn.linear_model.LogisticRegression"]["frame_native"] is False
+    assert annotated["sklearn.ensemble.RandomForestClassifier"]["frame_native"] is False

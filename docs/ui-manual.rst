@@ -566,9 +566,9 @@ has two sub-tabs:
   categorical specs (the card's subtitle states this contract). It is where
   power users keep control — top-level ``forbidden`` rules, conditional
   parameters with per-param ``depends_on`` (preserved verbatim through Visual
-  round-trips; edit them here), pinned scalars, and FQNs outside the curated
-  library, which render read-only in Visual mode. Switching sub-tabs is lossless
-  in both directions.
+  round-trips; edit them here), pinned scalars, FQNs outside the curated
+  library, which render read-only in Visual mode, and the reserved ``stacking``
+  and ``frame`` directives. Switching sub-tabs is lossless in both directions.
 
 **Foundation-model components (TabICL).** With the ``[tabicl]`` extra installed,
 the library carries two more estimators: ``tabicl.TabICLClassifier``
@@ -597,12 +597,13 @@ the library without changing the default install:
 contributes 15 numeric transformers — mean/median, arbitrary-number and
 missing-indicator imputers, winsorising, equal-width / equal-frequency /
 geometric binning, mean normalisation, Yeo-Johnson and log(1+|x|) transforms, and
-constant / duplicate / correlated-feature selectors. scikit-lego contributes five
-transformers (column capping, monotone splines, interval encoding, noise
-injection, orthogonal projection) and nine estimators (LAD, quantile,
-asymmetric-loss, dead-zone and LOWESS regression; Gaussian-mixture, Bayesian
-mixture and kernel-density classification). Rows from a pack whose package is
-missing are greyed exactly like the TabICL rows.
+constant / duplicate / correlated-feature selectors — plus ten **categorical
+encoders** that run under the raw-frame directive described below. scikit-lego
+contributes five transformers (column capping, monotone splines, interval
+encoding, noise injection, orthogonal projection) and nine estimators (LAD,
+quantile, asymmetric-loss, dead-zone and LOWESS regression; Gaussian-mixture,
+Bayesian mixture and kernel-density classification). Rows from a pack whose
+package is missing are greyed exactly like the TabICL rows.
 
 Two controls keep a longer catalog navigable. The **pack selector** above the
 component search box limits the panel to one library, and each row's description
@@ -612,16 +613,60 @@ the API base). Hiding is a view only: a search space that already names a
 component from a hidden pack still renders its card, round-trips unchanged and
 submits — hiding never edits a saved space.
 
-Three families are deliberately absent, for reasons that would otherwise look
-like an oversight: feature-engine's **categorical encoders** (the API one-hot
-encodes categorical columns before your search space runs, so an encoder would
-find no categorical column left), its **row-dropping** imputer and outlier
+**Categorical encoders and the raw-frame directive (``"frame": "raw"``).** An
+explicit search space normally runs on a frame the API has already one-hot
+encoded: categorical columns are detected and a fold-local encoder is prepended,
+which is what makes a mixed-type task searchable without configuration. The
+consequence used to be that feature-engine's categorical encoders could never
+run — by the time the user's pipeline started, no categorical column was left.
+Add the reserved directive to the Raw document to opt out of that automatic step:
+
+.. code-block:: json
+
+    {
+      "frame": "raw",
+      "feature_engine.encoding.mean_encoding.MeanEncoder": {"smoothing": {"type": "real", "low": 0, "high": 5}},
+      "sklearn.linear_model.LogisticRegression": {"C": {"type": "real", "low": 0.1, "high": 5}}
+    }
+
+Under ``"frame": "raw"``:
+
+* the automatic one-hot encoder is not installed, so the search space itself must
+  encode the frame. The first component of every candidate pipeline must be a
+  *frame-native* transformer: one of the ten feature-engine encoder, imputer or
+  category-matcher rows (the library marks them with a ``frame_native`` flag), or
+  any ``category_encoders`` class. Candidates that start with a numeric step are
+  rejected before a fold runs, and the job's ``evaluation_history`` records the
+  reason;
+* a space that names no frame-native component is refused at submit time with a
+  ``400`` naming components that would work — no job is created;
+* the fitted bundle keeps the raw categorical column in its schema, so
+  ``predict_batch`` and ``POST /api/inference/{task}/predict`` accept the
+  unencoded frame (the encoder is the pipeline's own first step);
+* target-based encoders (``MeanEncoder``, ``WoEEncoder``,
+  ``DecisionTreeEncoder``, ``RareLabelEncoder``) are fitted inside each CV fold
+  and the pipeline is cloned per fold, so the mapping never sees validation
+  rows. The first-step rule also rules out the one order that could leak —
+  encode, change the row set, then encode again;
+* ``CategoricalImputer``, ``MatchCategories`` and ``RareLabelEncoder`` keep
+  their output categorical: follow them with a numeric encoder in the same
+  pipeline. The search explores the orders and records the invalid ones.
+
+The directive is edited in the **Raw** tab; Visual mode preserves it untouched
+when present and offers no checkbox for it yet (a Visual toggle is follow-up
+work). Presets and temporal tasks already own numeric preprocessing, so the
+directive is refused for them.
+
+Two families remain deliberately absent, for reasons that would otherwise look
+like an oversight: feature-engine's **row-dropping** imputer and outlier
 trimmer (scikit-learn does not filter the target alongside a shrinking feature
 matrix, so the fold fails with a length mismatch), and **mlxtend** entirely (its
 transformers do not implement scikit-learn 1.9's estimator-tag protocol — using
 one aborts the whole search — its ensembles and selectors need estimator
 instances in the constructor, and its classifiers cannot be seeded by the
-search). All three remain usable from your own code and from Raw JSON.
+search). Both remain usable from your own code; the categorical encoders are
+available from the Raw tab through the directive above, and every other
+component remains available from Raw JSON.
 
 .. figure:: images/experiments-visual-searchspace.png
    :alt: Experiments page: visual search space with component library, Random Forest / Extra Trees preset cards, and Top pipelines from a classification run and a regression run
@@ -638,7 +683,14 @@ Then configure the run:
    generated pipeline may chain; it is not a trial count. Keep an experiment
    small for an initial smoke test.
 2. Choose a scoring metric that matches the task and the business objective.
-   The selected scorer is the objective the search optimizes.
+   The selected scorer is the objective the search optimizes. Besides
+   scikit-learn's scorers, the classification list offers four binary
+   confusion rates with their direction stated in the option label: false
+   positive rate and false negative rate (**lower is better**), true positive
+   rate (recall) and true negative rate (specificity) (**higher is better**).
+   They need a binary target; the search stores scikit-learn's
+   higher-is-better form and the result panel converts it back, so a table of
+   FPR values reads as FPR, never as its negation.
 3. Choose a **Search strategy**. **Evolutionary (EOA)** optimizes over the
    space of all possible pipelines with genetic operators instead of
    exhaustively enumerating the whole space; **Exhaustive search** evaluates

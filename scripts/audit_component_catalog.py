@@ -54,8 +54,19 @@ _REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(_REPO_ROOT) not in sys.path:  # allow `python scripts/...` from anywhere
     sys.path.insert(0, str(_REPO_ROOT))
 
-from api.experiment_catalog import EXPERIMENT_COMPONENTS, library_for  # noqa: E402
+from api.experiment_catalog import EXPERIMENT_COMPONENTS, is_frame_native, library_for  # noqa: E402
 from SKSurrogate.deps import is_available  # noqa: E402
+
+#: Frame-native transformers keep their input categorical (they group levels,
+#: impute them or match them), so the probe follows them with a numeric encoder
+#: before the model. Everything else in the roster already emits numbers.
+_OBJECT_PRESERVING = frozenset(
+    {
+        "feature_engine.encoding.rare_label.RareLabelEncoder",
+        "feature_engine.imputation.categorical.CategoricalImputer",
+        "feature_engine.preprocessing.match_categories.MatchCategories",
+    }
+)
 
 #: Rows are fitted at most this many parameter combinations (corner values come
 #: first, so the cap only trims large cartesian products).
@@ -100,6 +111,23 @@ def _frames(width: int) -> dict[str, tuple[pd.DataFrame, pd.Series]]:
         "float": (pd.DataFrame(Xr, columns=columns), pd.Series(yr, name="target")),
         "label": (pd.DataFrame(Xc, columns=columns), pd.Series(yc, name="target")),
     }
+
+
+@lru_cache(maxsize=8)
+def _mixed_frame(width: int) -> tuple[pd.DataFrame, pd.Series]:
+    """A classification frame with three genuine *string* columns.
+
+    The default ``_frames`` are all numeric, so a categorical encoder fails with
+    feature-engine's "No categorical variables found" and the audit could never
+    exercise the raw-frame rows. Levels are repeated so rare-label / frequency
+    encoders see a realistic distribution.
+    """
+    X, y = _frames(width)["label"]
+    X = X.copy()
+    rng = np.random.RandomState(0)
+    for column in list(X.columns)[:3]:
+        X[column] = rng.choice(["alpha", "beta", "gamma"], size=len(X))
+    return X, y
 
 
 def _frame_width(specs: dict[str, dict]) -> int:
@@ -188,9 +216,15 @@ def _static_spec_problems(fqn: str, specs: dict[str, dict], defaults: dict[str, 
             continue
         default = defaults[name]
         if isinstance(default, bool):
-            problems.append(
-                f"{fqn}.{name}: boolean parameter — booleans stay in Raw mode, not the catalog"
-            )
+            # A single-item categorical is a pin, not a sampled axis: it fixes a
+            # boolean mode switch the class needs (DecisionTreeEncoder.regression)
+            # and is exactly what the Raw editor emits for a pinned scalar. Any
+            # wider spec over a boolean would sample a real into a flag.
+            pinned_flag = spec.get("type") == "categorical" and len(spec.get("items") or []) == 1
+            if not pinned_flag:
+                problems.append(
+                    f"{fqn}.{name}: boolean parameter — booleans stay in Raw mode, not the catalog"
+                )
         elif isinstance(default, (tuple, list, dict)):
             problems.append(
                 f"{fqn}.{name}: default is a {type(default).__name__}; "
@@ -261,7 +295,7 @@ def audit_row(row: dict[str, object]) -> list[str]:
             try:
                 with warnings.catch_warnings():
                     warnings.simplefilter("ignore")
-                    _fit_probe_width(cls, params, role, task_label, width)
+                    _fit_probe_width(cls, params, role, task_label, width, fqn)
             except TimeoutError:
                 problems.append(f"{fqn}: fit exceeded {FIT_SECONDS}s at {params}")
                 break
@@ -296,11 +330,35 @@ def _engine_parameters(estimator, params: dict[str, Any]) -> dict[str, Any]:
     return {name[len("model__"):]: value for name, value in pinned.items()}
 
 
-def _fit_probe_width(cls, params: dict[str, Any], role: str, task: str | None, width: int) -> None:
-    """Fit one configuration on a frame of ``width`` columns; raises on failure."""
+def _fit_probe_width(
+    cls,
+    params: dict[str, Any],
+    role: str,
+    task: str | None,
+    width: int,
+    fqn: str | None = None,
+) -> None:
+    """Fit one configuration on a frame of ``width`` columns; raises on failure.
+
+    A frame-native transformer is exercised in the shape the ``frame: raw``
+    directive runs it: as the first step on a frame that still carries string
+    columns, followed (when its output stays categorical) by a numeric encoder
+    and then a model.
+    """
     from sklearn.base import is_classifier, is_regressor
-    from sklearn.linear_model import Ridge
+    from sklearn.linear_model import LogisticRegression, Ridge
     from sklearn.pipeline import Pipeline
+
+    if role == "transformer" and fqn is not None and is_frame_native(fqn):
+        X, y = _mixed_frame(width)
+        steps: list[tuple[str, Any]] = [("component", cls().set_params(**params))]
+        if fqn in _OBJECT_PRESERVING:
+            from feature_engine.encoding.count_frequency import CountFrequencyEncoder
+
+            steps.append(("numeric", CountFrequencyEncoder()))
+        steps.append(("model", LogisticRegression(max_iter=400)))
+        Pipeline(steps).fit(X, y)
+        return
 
     frames = _frames(width)
     if role == "sampler":

@@ -59,6 +59,9 @@ function shortName(estimator: string): string {
 /** Reserved search-space key for the stacking directive (see `STACKING_COMPONENT`). */
 const STACKING_KEY = "stacking";
 
+/** Reserved search-space key for the frame directive (`"frame": "raw"`). */
+const FRAME_KEY = "frame";
+
 /** Top-level key holding forbidden parameter combinations inside the JSON editor. */
 const FORBIDDEN_KEY = "forbidden";
 
@@ -90,7 +93,7 @@ function parseSpace(json: string): ParsedSpace | { error: string } {
   const knownParams = new Set<string>();
   const paramsByEstimator: Record<string, string[]> = {};
   for (const [estimator, params] of Object.entries(config)) {
-    if (estimator === STACKING_KEY) continue; // directive, not a pipeline component
+    if (estimator === STACKING_KEY || estimator === FRAME_KEY) continue; // directive, not a pipeline component
     if (typeof params !== "object" || params === null) continue;
     paramsByEstimator[estimator] = Object.keys(params);
     for (const name of Object.keys(params)) knownParams.add(name);
@@ -102,6 +105,7 @@ function parseSpace(json: string): ParsedSpace | { error: string } {
 function spaceWarnings(space: ParsedSpace, forbidden: Array<[string, unknown]> | null): string[] {
   const warnings: string[] = [];
   for (const [estimator, params] of Object.entries(space.config)) {
+    if (typeof params !== "object" || params === null) continue; // reserved directive
     for (const [name, spec] of Object.entries(params)) {
       if (!spec || typeof spec !== "object") continue;
       const dependsOn = (spec as ParamSpec).depends_on;

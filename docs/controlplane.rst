@@ -632,6 +632,25 @@ what makes the run reproducible; a directive that names only ``cv`` leaves the
 three feature kinds off rather than switching them on implicitly. Direct
 ``AML``/CLI callers keep the library defaults.
 
+**Raw-frame search spaces.** ``POST /api/experiments/{task}/run`` and the
+retraining trainer accept one more reserved top-level key,
+``"frame": "raw"``. It is additive: absent means the historical path, where the
+API detects the partition's non-numeric feature columns and prepends a
+fold-local one-hot encoder (``cat_cols``) to every candidate pipeline. With the
+directive present that automatic step is off, the search space's own first
+component must encode the frame, and every candidate whose first step is not a
+*frame-native* transformer is rejected before a fold runs. The roster is
+``SKSurrogate.frame_native.FRAME_NATIVE_COMPONENTS`` (the ten feature-engine
+encoder/imputer/matcher rows) plus any ``category_encoders.*`` class; the
+catalog annotates those rows with ``frame_native``. A search space that names no
+frame-native component is a ``400`` at submit time with a message naming the
+roster, so no job is created. The single-structure route
+(``/optimize-pipeline``) accepts the same directive when ``seq[0]`` is
+frame-native, which keeps an encoder-first bundle re-optimizable. The directive
+is refused for presets and temporal tasks (both already own numeric
+preprocessing), and the fitted bundle keeps the raw categorical column in its
+schema so ``predict_batch`` and the inference routes accept the unencoded frame.
+
 **Job deadline** (hard, enforced by the API). Only process-isolated jobs can be
 stopped mid-fit, so the deadline applies when
 ``SKSURROGATE_JOB_ISOLATION=process``:

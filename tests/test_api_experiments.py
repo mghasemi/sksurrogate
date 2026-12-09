@@ -471,6 +471,74 @@ def test_scoring_display_covers_metrics_outside_the_curated_list():
     assert scoring_display(None)["label"] == "Score"
 
 
+def test_confusion_rate_metrics_are_offered_with_their_direction(client):
+    """The four binary rates must say which way they run.
+
+    scikit-lego 0.9.10 dropped the old false/true-rate helpers, so these are
+    project-defined; the direction is stored in the payload because a name like
+    ``false_positive_rate`` carries no ``neg_`` prefix to infer it from.
+    """
+    groups = client.get("/api/experiments/scoring-options").json()["groups"]
+    by_name = {option["value"]: option for group in groups for option in group["options"]}
+    for name, higher in (
+        ("false_positive_rate", False),
+        ("false_negative_rate", False),
+        ("true_positive_rate", True),
+        ("true_negative_rate", True),
+    ):
+        assert name in by_name, name
+        assert by_name[name]["higher_is_better"] is higher, name
+    # The historical convention stays readable on the same payload.
+    assert by_name["accuracy"]["higher_is_better"] is True
+    assert by_name["neg_root_mean_squared_error"]["higher_is_better"] is False
+
+
+def test_confusion_rate_scorers_carry_the_make_scorer_sign():
+    """A lower-is-better rate is negated for the search, never for the display."""
+    from api.training import build_custom_scorer, scoring_display
+    from SKSurrogate.scoring import false_positive_rate, true_negative_rate
+
+    y_true = [0, 0, 1, 1]
+    y_pred = [0, 1, 1, 1]
+    assert false_positive_rate(y_true, y_pred) == 0.5
+    assert true_negative_rate(y_true, y_pred) == 0.5
+
+    fpr_scorer, fpr_higher = build_custom_scorer("false_positive_rate")
+    tnr_scorer, tnr_higher = build_custom_scorer("true_negative_rate")
+    assert fpr_higher is False and tnr_higher is True
+    # make_scorer's _sign is what the search maximizes: -1 means lower is better.
+    assert fpr_scorer._sign == -1 and tnr_scorer._sign == 1
+    assert scoring_display("false_positive_rate")["higher_is_better"] is False
+    assert scoring_display("true_positive_rate")["higher_is_better"] is True
+
+    # A multi-class target is refused instead of silently reporting one class.
+    import pytest as _pytest
+
+    with _pytest.raises(ValueError, match="binary"):
+        false_positive_rate([0, 1, 2], [0, 1, 1])
+
+
+def test_a_run_scored_by_false_positive_rate_completes(client):
+    """The search consumes the custom scorer object, not the bare name."""
+    _register(client, "fprrun")
+    body = {
+        "preset": "classification",
+        "strategy": "exhaustive",
+        "surrogate_itrs": 4,
+        "surrogate_min_random_evals": 2,
+        "length": 1,
+        "scoring": "false_positive_rate",
+        "random_state": 0,
+    }
+    job = client.post("/api/experiments/fprrun/run", json=body).json()["job_id"]
+    record = _wait(client, job)
+    assert record["status"] == "completed", record.get("error")
+    result = record["result"]
+    assert result["scoring"] == "false_positive_rate"
+    assert result["score_metric"]["higher_is_better"] is False
+    assert result["train_score"] is not None
+
+
 def test_optimize_pipeline_without_a_scorer_uses_the_task_family(client):
     """Omitting ``scoring`` must not fall back to a classification default.
 
@@ -527,6 +595,7 @@ def test_components_endpoint_shape(client):
             "library",
             "available",
             "install_extra",
+            "frame_native",
         }
         assert row["role"] in ("estimator", "transformer", "sampler")
         # Every row names its pack so the editor can group/filter by library and
@@ -717,6 +786,43 @@ COMPONENT_PACK_ROWS = (
     ("feature_engine.selection.drop_correlated_features.DropCorrelatedFeatures", "feature-engine", "transformer", None),
     (
         "feature_engine.selection.smart_correlation_selection.SmartCorrelatedSelection",
+        "feature-engine",
+        "transformer",
+        None,
+    ),
+    # feature-engine categorical encoders: only legal as the first step of a
+    # `"frame": "raw"` search space (see the raw-frame tests).
+    ("feature_engine.encoding.one_hot.OneHotEncoder", "feature-engine", "transformer", None),
+    (
+        "feature_engine.encoding.count_frequency.CountFrequencyEncoder",
+        "feature-engine",
+        "transformer",
+        None,
+    ),
+    ("feature_engine.encoding.mean_encoding.MeanEncoder", "feature-engine", "transformer", None),
+    ("feature_engine.encoding.woe.WoEEncoder", "feature-engine", "transformer", None),
+    ("feature_engine.encoding.rare_label.RareLabelEncoder", "feature-engine", "transformer", None),
+    (
+        "feature_engine.encoding.decision_tree.DecisionTreeEncoder",
+        "feature-engine",
+        "transformer",
+        None,
+    ),
+    ("feature_engine.encoding.ordinal.OrdinalEncoder", "feature-engine", "transformer", None),
+    (
+        "feature_engine.encoding.similarity_encoder.StringSimilarityEncoder",
+        "feature-engine",
+        "transformer",
+        None,
+    ),
+    (
+        "feature_engine.imputation.categorical.CategoricalImputer",
+        "feature-engine",
+        "transformer",
+        None,
+    ),
+    (
+        "feature_engine.preprocessing.match_categories.MatchCategories",
         "feature-engine",
         "transformer",
         None,

@@ -75,6 +75,58 @@ Optional component packs
   ``random_state``, so the search cannot seed them. It stays usable from your own
   code and from Raw search-space JSON.
 
+Categorical encoders (raw-frame search spaces)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+* **Added:** ten feature-engine categorical rows to the Experiments component
+  library — the eight public encoders (one-hot, count/frequency, mean, weight of
+  evidence, rare-label, decision-tree, ordinal, string-similarity), the
+  ``CategoricalImputer`` and ``MatchCategories``.
+* **Added:** the reserved ``"frame": "raw"`` search-space directive. An explicit
+  search space normally runs on a frame the API has already one-hot encoded
+  (a fold-local encoder is prepended), which left feature-engine's encoders with
+  no categorical column to consume. The directive suppresses that step and
+  requires the **first** component of every candidate pipeline to be a
+  *frame-native* transformer: one of the ten rows above, or any
+  ``category_encoders`` class. Candidates that start with a numeric step are
+  rejected before a fold runs and the reason is recorded in the job's
+  ``evaluation_history``; a space that names no frame-native component is a
+  ``400`` at submit time, so no job is created. The library annotates those rows
+  with ``frame_native`` so the editor never parses class names.
+* **Contract:** a raw-frame bundle keeps the raw categorical column in its
+  schema, so ``predict_batch`` and ``POST /api/inference/{task}/predict`` accept
+  the unencoded frame — the encoder is the pipeline's own first step. The
+  directive is edited in the Raw tab; Visual mode preserves it untouched.
+* **Leakage:** target-based encoders (mean, weight of evidence, decision tree,
+  rare label) are fitted inside each CV fold on cloned pipelines, so their
+  mapping never sees validation rows. The first-step rule removes the one
+  order that could leak (encode, change the row set, encode again).
+* **Note:** ``CategoricalImputer``, ``MatchCategories`` and
+  ``RareLabelEncoder`` keep their output categorical; a numeric encoder must
+  follow them in the same pipeline. The search explores the orders and records
+  the invalid ones rather than hiding the rows.
+* **Unchanged:** default-path runs are byte-identical — the directive is off
+  unless the search-space document says ``"raw"``.
+
+Confusion-rate scorers
+~~~~~~~~~~~~~~~~~~~~~~
+
+* **Added:** four binary confusion rates to the Experiments scoring dropdown —
+  false positive rate, false negative rate, true positive rate (recall) and true
+  negative rate (specificity) — each with its direction in the payload
+  (``higher_is_better``), so the result panel converts scikit-learn's stored
+  higher-is-better form back into the metric's natural units.
+* **Why project-defined:** scikit-lego 0.9.10 no longer ships the plain
+  two-argument rate helpers (``false_positive_rate`` and friends); its metrics
+  module now only has ``correlation_score``, ``p_percent_score``,
+  ``equal_opportunity_score`` and ``subset_score``. The four rates live in
+  ``SKSurrogate.scoring`` and are exposed through the same ``make_scorer``
+  contract, so no optional pack is required to use them.
+* **Scope:** binary targets only. A multi-class target raises a named error
+  instead of silently reporting one class's rate; the fairness metrics that need
+  a ``sensitive_feature`` column remain deferred (they are a data-contract
+  change, not a dropdown entry).
+
 Not bundled
 ~~~~~~~~~~~
 
@@ -88,7 +140,9 @@ Not bundled
 Upgrading
 ~~~~~~~~~
 
-No API change. An ``[estimators]`` install is unchanged and still pulls no new
+No breaking API change. The search-space document accepts one new reserved key,
+``"frame": "raw"`` (additive; absent means the historical path). An
+``[estimators]`` install is unchanged and still pulls no new
 packages. ``[all]`` now also installs the two torch-free component packs
 (``feature-engine``, ``scikit-lego``); environments that add ``[tabicl]`` pull
 ``torch`` and the TabICL rows.

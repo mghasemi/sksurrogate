@@ -32,6 +32,12 @@ from __future__ import annotations
 from SKSurrogate.aml import PRESET_PARAM_SPECS
 from SKSurrogate.deps import extra_for, is_available
 
+# Re-exported: the canonical roster lives in the core package so the engine,
+# DataProcess (frame-tolerant bundles / nested CV), this catalog and the tests
+# read one list. `import ... as` keeps linters from pruning it as unused.
+from SKSurrogate.frame_native import FRAME_NATIVE_COMPONENTS as FRAME_NATIVE_COMPONENTS
+from SKSurrogate.frame_native import is_frame_native as is_frame_native
+
 # One row per library entry. ``task`` is set for estimators and samplers only;
 # transformers appear under both problem types.
 EXPERIMENT_COMPONENTS: list[dict[str, object]] = [
@@ -591,6 +597,88 @@ EXPERIMENT_COMPONENTS: list[dict[str, object]] = [
             },
         },
     },
+    # --- feature-engine categorical encoders (frame: raw) -----------------
+    # These rows only run under the `"frame": "raw"` search-space directive: the
+    # default path one-hot encodes categoricals before the user's pipeline starts,
+    # so an encoder would find no categorical column left. Under the directive the
+    # encoder is the pipeline's first step; `FRAME_NATIVE_COMPONENTS` is the
+    # allowlist the API, the engine and the audit share.
+    {
+        "fqn": "feature_engine.encoding.one_hot.OneHotEncoder",
+        "name": "One-Hot Encoder (FE)",
+        "role": "transformer",
+        "description": "feature-engine one-hot; only available under the raw-frame directive, where it is the pipeline's first step. `drop_last` stays a Raw-mode pin.",
+        "params": {},
+    },
+    {
+        "fqn": "feature_engine.encoding.count_frequency.CountFrequencyEncoder",
+        "name": "Count/Frequency Encoder",
+        "role": "transformer",
+        "description": "Replaces each level with its count or relative frequency; frame-native — use it as the first step in a raw-frame search space.",
+        "params": {"encoding_method": {"type": "categorical", "items": ["count", "frequency"]}},
+    },
+    {
+        "fqn": "feature_engine.encoding.mean_encoding.MeanEncoder",
+        "name": "Mean (Target) Encoder",
+        "role": "transformer",
+        "description": "Target mean per level, smoothed; fitted inside each CV fold, so the mapping never sees validation rows. Raw-frame first step only.",
+        "params": {"smoothing": {"type": "real", "low": 0.0, "high": 5.0}},
+    },
+    {
+        "fqn": "feature_engine.encoding.woe.WoEEncoder",
+        "name": "Weight-of-Evidence Encoder",
+        "role": "transformer",
+        "description": "Weight of evidence per level; binary classification only (the target must have two classes). Raw-frame first step.",
+        "params": {},
+    },
+    {
+        "fqn": "feature_engine.encoding.rare_label.RareLabelEncoder",
+        "name": "Rare Label Encoder",
+        "role": "transformer",
+        "description": "Groups infrequent levels under one label. Output stays categorical, so follow it with a numeric encoder in the same pipeline.",
+        "params": {
+            "tol": {"type": "real", "low": 0.0, "high": 0.1},
+            "n_categories": {"type": "integer", "low": 2, "high": 10},
+        },
+    },
+    {
+        "fqn": "feature_engine.encoding.decision_tree.DecisionTreeEncoder",
+        "name": "Decision-Tree Encoder",
+        "role": "transformer",
+        "description": "Encodes each level with cross-validated decision-tree predictions. `regression` is pinned to false (a one-item categorical) because the class refuses a binary target otherwise.",
+        "params": {
+            "cv": {"type": "integer", "low": 2, "high": 5},
+            "regression": {"type": "categorical", "items": [False]},
+        },
+    },
+    {
+        "fqn": "feature_engine.encoding.ordinal.OrdinalEncoder",
+        "name": "Ordinal Encoder (FE)",
+        "role": "transformer",
+        "description": "Maps levels to integers, either ordered by the target or arbitrarily; frame-native first step.",
+        "params": {"encoding_method": {"type": "categorical", "items": ["ordered", "arbitrary"]}},
+    },
+    {
+        "fqn": "feature_engine.encoding.similarity_encoder.StringSimilarityEncoder",
+        "name": "String Similarity Encoder",
+        "role": "transformer",
+        "description": "Encodes a level by its character-level similarity to the frequent levels; useful for free-text columns such as surnames. Frame-native first step.",
+        "params": {"top_categories": {"type": "integer", "low": 2, "high": 10}},
+    },
+    {
+        "fqn": "feature_engine.imputation.categorical.CategoricalImputer",
+        "name": "Categorical Imputer",
+        "role": "transformer",
+        "description": "Fills missing categorical values (a fixed label or the most frequent level). Output stays categorical, so follow it with a numeric encoder.",
+        "params": {"imputation_method": {"type": "categorical", "items": ["missing", "frequent"]}},
+    },
+    {
+        "fqn": "feature_engine.preprocessing.match_categories.MatchCategories",
+        "name": "Match Categories",
+        "role": "transformer",
+        "description": "Restricts levels to the ones seen at fit time (unseen become NaN). Output stays categorical: use it before a numeric encoder.",
+        "params": {},
+    },
     # --- scikit-lego transformers (optional extra: [lego]) ---------------
     {
         "fqn": "sklego.preprocessing.columncapper.ColumnCapper",
@@ -685,6 +773,11 @@ def annotate_availability(rows: list[dict[str, object]] | None = None) -> list[d
     ``install_extra``
         The ``sksurrogate[...]`` extra that provides it (``None`` for core
         modules such as ``sklearn``), so the UI can print the exact command.
+    ``frame_native``
+        ``True`` when the row may be the first step of a ``"frame": "raw"``
+        search space (see :data:`SKSurrogate.frame_native.FRAME_NATIVE_COMPONENTS`).
+        The ``available`` annotation and this one are computed here so the UI
+        never parses class names itself.
 
     Probing happens per request rather than at import time, so installing an
     extra takes effect without restarting the API.
@@ -702,6 +795,7 @@ def annotate_availability(rows: list[dict[str, object]] | None = None) -> list[d
                 "library": library_for(str(row["fqn"])),
                 "available": cache[module],
                 "install_extra": extra_for(module),
+                "frame_native": is_frame_native(str(row["fqn"])),
             }
         )
     return out

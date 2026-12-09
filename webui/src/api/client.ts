@@ -2615,10 +2615,15 @@ export interface ParamSpec {
   depends_on?: Record<string, unknown[]>;
 }
 
-/** A search-space entry: a range spec, or a scalar under the reserved "stacking" directive. */
+/** A search-space entry: a range spec, or a scalar under a reserved directive. */
 export type ParamValue = ParamSpec | boolean | number | null;
 
-export type SearchSpace = Record<string, Record<string, ParamValue>>;
+/**
+ * A search-space document. Estimator FQNs map to parameter specs; the reserved
+ * `"stacking"` and `"frame"` directives are configuration switches, so their
+ * values are not parameter maps (`"frame": "raw"`).
+ */
+export type SearchSpace = Record<string, Record<string, ParamValue> | string>;
 
 /**
  * Reserved search-space key configuring the automatic ``StackingEstimator``

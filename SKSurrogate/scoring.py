@@ -11,6 +11,77 @@ direction is implicit — except for a *bare* callable, which ``check_scoring`` 
 
 from __future__ import annotations
 
+#: Project-defined scorers whose natural units are "lower is better". The search
+#: stores scikit-learn's higher-is-better form (``make_scorer`` negates these), so
+#: every payload that prints the number must consult this set instead of guessing
+#: from a ``neg_`` prefix — a name like ``false_positive_rate`` carries no prefix.
+LOWER_IS_BETTER_SCORERS = frozenset({"false_positive_rate", "false_negative_rate"})
+
+#: Project-defined binary confusion-rate metrics, with the direction of the
+#: quantity they measure (not of the stored scorer).
+CONFUSION_RATE_SCORERS = frozenset(
+    {
+        "false_positive_rate",
+        "false_negative_rate",
+        "true_positive_rate",
+        "true_negative_rate",
+    }
+)
+
+
+def _binary_confusion(y_true, y_pred):
+    """``(tn, fp, fn, tp)``, with the larger label treated as the positive class.
+
+    Arbitrary two-class labels (strings included) are supported; anything that is
+    not binary raises, because a one-vs-rest rate is a different metric and
+    silently reporting one class's rate would misread as a model comparison.
+    """
+    import numpy as np
+
+    y_true = np.asarray(y_true)
+    y_pred = np.asarray(y_pred)
+    classes = np.unique(np.concatenate([y_true, y_pred]))
+    if len(classes) != 2:
+        raise ValueError(
+            "confusion-rate scorers need a binary target; got %d classes (%r)"
+            % (len(classes), classes[:5].tolist())
+        )
+    negative, positive = classes[0], classes[1]
+    tn = int(np.sum((y_true == negative) & (y_pred == negative)))
+    fp = int(np.sum((y_true == negative) & (y_pred == positive)))
+    fn = int(np.sum((y_true == positive) & (y_pred == negative)))
+    tp = int(np.sum((y_true == positive) & (y_pred == positive)))
+    return tn, fp, fn, tp
+
+
+def _ratio(numerator, denominator):
+    """Rate with scikit-learn's degenerate-case convention (0.0, no crash)."""
+    return float(numerator) / float(denominator) if denominator else 0.0
+
+
+def false_positive_rate(y_true, y_pred):
+    """FP / (FP + TN): the share of negatives predicted positive."""
+    tn, fp, _fn, _tp = _binary_confusion(y_true, y_pred)
+    return _ratio(fp, fp + tn)
+
+
+def false_negative_rate(y_true, y_pred):
+    """FN / (FN + TP): the share of positives the model misses."""
+    _tn, _fp, fn, tp = _binary_confusion(y_true, y_pred)
+    return _ratio(fn, fn + tp)
+
+
+def true_positive_rate(y_true, y_pred):
+    """TP / (TP + FN): recall/sensitivity."""
+    _tn, _fp, fn, tp = _binary_confusion(y_true, y_pred)
+    return _ratio(tp, tp + fn)
+
+
+def true_negative_rate(y_true, y_pred):
+    """TN / (TN + FP): specificity."""
+    tn, fp, _fn, _tp = _binary_confusion(y_true, y_pred)
+    return _ratio(tn, tn + fp)
+
 
 def check_scoring_direction(scoring):
     """Reject a scorer that carries no direction.

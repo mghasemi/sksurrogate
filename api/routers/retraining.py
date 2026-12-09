@@ -26,7 +26,12 @@ from ..deps import bad_request, not_found, open_tracker, task_access
 from ..jobs import dask_available, job_manager
 from ..partitions import resolve_partition
 from ..routers.experiments import ParamValue, _dump_config
-from ..training import fit_baseline_bundle, fit_experiment_bundle, require_registered_dataset
+from ..training import (
+    fit_baseline_bundle,
+    fit_experiment_bundle,
+    require_registered_dataset,
+    split_frame_directive,
+)
 
 router = APIRouter(prefix="/api/retraining", tags=["retraining"], dependencies=[Depends(task_access)])
 
@@ -41,7 +46,7 @@ class BaselineTrainerConfig(BaseModel):
 
 class ExperimentTrainerConfig(BaseModel):
     kind: str = "experiment"
-    config: dict[str, dict[str, ParamValue]]
+    config: dict[str, dict[str, ParamValue] | str]
     length: int = 2
     max_generations: int = Field(
         default=3,
@@ -139,6 +144,11 @@ def run_retraining(task_name: str, body: RunRetrainingRequest):
     # this the request would be accepted and the job would die with the same
     # "No dataset registered" 404 that only shows up in the job log.
     require_registered_dataset(task_name)
+    # A raw-frame trainer is validated here, before the job exists: its search
+    # space must name a frame-native first step, otherwise every candidate would
+    # die on an object column inside the job.
+    if body.trainer.kind == "experiment":
+        split_frame_directive(_dump_config(body.trainer.config))
 
     def make_job(job_id):
         checkpoint_dir = settings.task_checkpoint_dir(task_name, job_id)
