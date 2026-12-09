@@ -12,6 +12,11 @@ passed and `git rev-list --count` showed **0** commits unique to it. Its tip was
 `160641d`; `git branch feat/component-libraries 160641d` restores it locally if
 ever needed.
 
+**Tracker:** Vikunja project 40, parent task **#66** ("Component libraries —
+shipped packs + the four follow-ups"), subtasks #67–#75 map to the phases below
+(P0.1 = shipped work, closed; P1 = #67, P2 = #68, P3 = #69, P4 = #70, P4b = #71,
+P4c = #72, P5 = #73, P6 = #74).
+
 ---
 
 ## 1. What is left, and how big it is
@@ -74,9 +79,17 @@ encoder rows are permanently invalid candidates (measured in
    style), so the UI's "Top pipelines" table explains itself.
 4. The allowlist is a module constant next to the catalog
    (`FRAME_NATIVE_COMPONENTS`) so the API, the UI (`available` annotation) and
-   the tests read one list: the ten feature-engine encoders, `CategoricalImputer`,
-   `MatchCategories`, plus `category_encoders.*` and any future
-   `sklearn.compose.ColumnTransformer` row.
+   the tests read one list: the **eight** feature-engine encoders, plus
+   `CategoricalImputer` and `MatchCategories` — **ten rows** — plus
+   `category_encoders.*` and any future `sklearn.compose.ColumnTransformer` row.
+   (Verified against feature-engine 1.9.4: `feature_engine.encoding` exports
+   eight public transformers; the imputer and the category matcher live in other
+   modules.)
+
+UI scope: P1 exposes the directive in **Raw** mode only, following the
+`stacking` directive's precedent (it had a Raw contract before it got a
+checkbox). A Visual toggle is optional and belongs to P6 — shipping the
+directive without it does not block a single acceptance criterion below.
 
 ### Leakage argument (must be written before merging)
 
@@ -98,6 +111,14 @@ is a user pinning an encoder *after* a row-changing step; the first-step rule in
   directive is load-bearing, not cosmetic.
 - A raw-frame document whose only estimator is numeric fails **at validation**
   with a message naming the missing encoder, and no job is created.
+- **Serving round-trip (the contract this directive changes beyond search):** a
+  raw-frame pipeline saves to a bundle whose `schema` still carries the raw
+  categorical column, `load_bundle` + `predict_batch` accepts a frame with that
+  column as a string, and `POST /api/inference/{task}/predict` does the same
+  through the preflight in `api/inference_service.py:51` (which projects onto
+  `bundle.schema` — a schema that lost the categorical column would silently
+  drop the encoder's input). Without this, a searchable model would be
+  unservable, which is worse than not shipping the directive.
 - `frozen` check: a control run without the directive produces byte-identical
   scores to `c9bf815` (no accidental default change).
 

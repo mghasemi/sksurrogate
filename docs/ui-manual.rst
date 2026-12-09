@@ -1394,8 +1394,9 @@ endpoint that returns no results or resume payloads — keeping the four-second
 poll small regardless of how large the finished experiment results are.
 
 Use **Settings / Audit** to manage your identity and sharing, configure the API
-base URL for this browser, and review task registry audit events. Connection
-settings are browser-local; everything else is server state.
+base URL and which component packs the editor lists for this browser, and review
+task registry audit events. Connection and visibility settings are
+browser-local; everything else is server state.
 
 * **Account** — your username and role, plus a password change. Changing the
   password signs out your other sessions; the current one continues.
@@ -1413,6 +1414,15 @@ settings are browser-local; everything else is server state.
 * **API connection** — the API base URL and an optional shared key for
   non-browser clients. The card reports the server's declared posture: whether
   authentication is enforced, and whether a key is stored in this browser.
+* **Component libraries** — one checkbox per pack the Experiments editor can
+  list (scikit-learn, SKSurrogate, imbalanced-learn, LightGBM, XGBoost, RGF,
+  TabICL, scikit-lego, feature-engine), each with its component count and, when
+  the package is absent from the server, a *not installed* badge. scikit-learn,
+  SKSurrogate and imbalanced-learn are always on. The preference is stored in
+  this browser and only filters the editor's library panel: a search space that
+  already names a hidden pack's component still renders, round-trips and
+  submits — hiding never edits a saved space. The same filtering is available
+  ad hoc through the pack selector above the component search box.
 * **Compute budget** — concurrent jobs, the total CV-fold worker pool, BLAS
   threads per job, and the size of the local Dask cluster. The card shows the
   server's core count and the arithmetic of the current budget; a combination
