@@ -38,9 +38,23 @@ def test_every_catalog_row_passes_the_audit():
     records = audit.audit_catalog()
     failures = [record for record in records if record["status"] == "fail"]
     assert not failures, "\n".join(f"{record['fqn']}: {record['detail']}" for record in failures)
-    # The audit is not allowed to degenerate into "everything skipped" in a
-    # development environment: at least the core rows must have been exercised.
-    assert sum(record["status"] == "pass" for record in records) >= 20
+
+    # The audit must not degenerate into "everything skipped". Stated as an
+    # invariant rather than a row count, so it holds in a lean install (core only
+    # => the sklearn and SKSurrogate rows) and in a full one (58 rows): every row
+    # whose pack *is* importable has to have been exercised.
+    from SKSurrogate.deps import is_available
+
+    skipped_but_installed = [
+        record["fqn"]
+        for record in records
+        if record["status"] == "skip"
+        and is_available(str(record["fqn"]).rpartition(".")[0])
+    ]
+    assert not skipped_but_installed, (
+        "these rows were skipped although their pack imports: " f"{skipped_but_installed}"
+    )
+    assert any(record["status"] == "pass" for record in records)
 
 
 def test_audit_rejects_an_unknown_parameter():
