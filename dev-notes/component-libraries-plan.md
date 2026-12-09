@@ -585,3 +585,12 @@ registered so the Experiments page had a task:
 
 Screenshot: `.hermes/reports/2026-12-08_component-libraries-audition/settings-component-libraries.png`
 (local-only evidence; the docs figure in `ui-manual.rst` stays as it is).
+
+### Gate at HEAD
+
+- `pytest tests -q` — **1624 passed, 2 skipped, 32 subtests passed** in 557.8 s.
+- `scripts/audit_component_catalog.py` — **56 pass, 0 fail, 2 skip** (TabICL absent).
+- `webui`: `npm run build` (`tsc -b` + vite) and `npm run lint` clean for the touched
+  files (the remaining warnings are pre-existing, in other pages).
+- Sphinx HTML build green; the rendered `ui-manual`, `intro` and `changelog/0.9.0`
+  pages contain the new prose.
