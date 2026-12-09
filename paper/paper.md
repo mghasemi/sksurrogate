@@ -11,7 +11,7 @@ authors:
   - name: "Mehdi Ghasemi"
     orcid: 0000-0002-9551-1780
     affiliation: "Edmonton Police Service"
-date: 25 October 2026
+date: 2 December 2026
 bibliography: paper.bib
 ---
 # Summary
@@ -127,8 +127,19 @@ terms (a few tenths of a percent) but consistent and never harmful; measurement 
 - Harness: `python -m benchmarks.run`; analyses in `benchmarks/methods.py`.
 - Figures and tables: `docs/benchmarks.md`; figures in `docs/benchmarks/figures/`.
 - Raw run records (git-ignored): \citep{sk:bench_data}.
-- Software: PyPI `sksurrogate==0.2.0`; source `github.com/mghasemi/sksurrogate` tag `v0.2.0`;
+- Software: PyPI `sksurrogate==0.8.2`; source `github.com/mghasemi/sksurrogate` tag `v0.8.2`;
   archived \citep{sk:surrogate_software}.
+
+# AI usage disclosure
+
+In preparing this manuscript and developing parts of the software, the author used Hermes Agent
+assistance (an agent framework running local LLM models — Qwen-3 family 27B-parameter models served
+locally via LM Studio/Ollama) for drafting prose, structuring sections, refactoring code, test
+scaffolding, generating documentation examples, and verifying bibliographic metadata against
+Crossref/OpenAlex/arXiv records. All benchmark numbers are produced by running the shipped scripts
+listed in this paper; all software claims were verified by direct inspection of the source code at
+the cited version. The author made the core design decisions, reviewed, edited, and validated all
+AI-assisted outputs, and takes full responsibility for the content.
 
 # Acknowledgements
 
