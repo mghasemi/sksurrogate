@@ -2,10 +2,10 @@
 
 **Status:** in progress — **P1, P2 and P4 landed** on
 `feat/tfm-foundation-models` (raw-frame directive, ten encoder rows, audit raw
-probe, confusion-rate scorers; docs + changelog in the same commits). **P3 spike
-complete** — `dev-notes/constructor-args-adr.md` recommends GO scoped to
-`Thresholder`, owner sign-off pending. **P5 (release cut) and P6 (tracker sync)
-open**; P5 needs the owner's Docker Hub/PyPI tokens.
+probe, confusion-rate scorers; docs + changelog in the same commits). **P3 spike complete** — `dev-notes/constructor-args-adr.md` records the owner's
+decision: **GO, scoped to `Thresholder`**; implementation is the next phase.
+**P5 (release cut) and P6 (tracker sync) open**; the owner chose to keep P5 —
+no version bump or tag was made, P5 needs the owner's Docker Hub/PyPI tokens.
 **Base:** `feat/tfm-foundation-models` @ `c9bf815` (draft PR #39 is the merge
 vehicle and stays in draft).
 **Parent document:** `dev-notes/component-libraries-plan.md` — P1–P5 landed
@@ -267,7 +267,7 @@ secrets; this step cannot be done unattended without them.
 |---|---|---|---|
 | **P1** | `frame: raw` plumbing, first-step validation, allowlist | `api/training.py`, `SKSurrogate/aml.py`, `SKSurrogate/frame_native.py`, `api/experiment_catalog.py`, `SKSurrogate/DataProcess.py` | **Landed.** Directive-on run finite with the encoder first; directive-off run selects the numeric pipeline and records the encoder invalid; a numeric-only raw space is a 400 with no job (`tests/test_mixed_type_experiments.py`, `tests/test_component_packs.py`) |
 | **P2** | The ten encoder rows + `CategoricalImputer`/`MatchCategories` | `api/experiment_catalog.py`, `tests/test_api_experiments.py`, `tests/test_component_catalog_audit.py`, audit raw probe | **Landed.** All ten rows pass the audit under a new raw-frame probe (string frame, numeric encoder after object-preserving rows); catalog 58 → 68 rows; `frame_native` annotation pinned |
-| **P3** | Constructor-args spike: ADR + one prototype (`Thresholder`) | `dev-notes/constructor-args-adr.md`, throwaway script | **Spike landed.** Resolver 19 executable lines, Thresholder CV scores `[0.910, 0.910, 0.924]`; recommendation GO scoped to `Thresholder`, owner sign-off pending |
+| **P3** | Constructor-args spike: ADR + one prototype (`Thresholder`) | `dev-notes/constructor-args-adr.md`, throwaway script | **Spike landed; GO accepted 2026-12-09.** Resolver 19 executable lines, Thresholder CV `[0.910, 0.910, 0.924]`; implementation scoped to `Thresholder` is the next phase |
 | **P4** | scikit-lego plain metrics as scorers | `SKSurrogate/scoring.py`, `api/training.py`, tests | **Landed, re-scoped.** scikit-lego 0.9.10 removed the plain rate helpers; four project-defined confusion rates with `higher_is_better`, a finite run and a direction test |
 | **P5** | Release cut | version, changelog, `docs/images/…png` | **Open — owner's tokens.** Post-merge `master` CI green; `pip install sksurrogate==0.9.0` in a clean venv imports and the catalog reports **68** rows (58 before P2) |
 | **P6** | Docs + tracker sync | `docs/ui-manual.rst`, `readme.rst`, Vikunja | rendered page grep; tracker rows point back here |
@@ -284,7 +284,7 @@ independent and can ship on its own. P5 depends on the owner, not on code.
 |---|---|---|
 | **D1** | Raw-frame directive: build it, or leave encoders documented-only? | **Decided: build it** (landed P1). |
 | **D2** | First-step rule: curated allowlist vs "any DataFrame-native class" | **Decided: allowlist** (landed; `SKSurrogate/frame_native.py`). |
-| **D3** | Constructor args: directive (A), wrappers (B), or won't-do | **Spike complete → recommendation GO, scoped to `Thresholder`**; owner sign-off pending (`dev-notes/constructor-args-adr.md`). |
+| **D3** | Constructor args: directive (A), wrappers (B), or won't-do | **Decided 2026-12-09: GO, scoped to `Thresholder`** (owner sign-off; `dev-notes/constructor-args-adr.md`). Implementation is the next phase. |
 | **D4** | Fairness metrics with `sensitive_feature` | **Deferred.** The plain four rates shipped (P4); the fairness family still needs a per-task sensitive-column declaration threaded through CV. |
 | **D5** | Group splitters | **Defer** until a named dataset needs them; document the limitation now. |
 | **D6** | Release: do the cut here, or hand the branch over? | Owner’s call — P5 needs the Docker Hub/PyPI tokens. |

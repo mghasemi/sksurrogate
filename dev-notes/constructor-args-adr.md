@@ -1,7 +1,8 @@
 # Constructor arguments in the component catalog — ADR (P3 spike)
 
-**Status:** proposed — spike complete, recommendation **GO, scoped to one family**;
-owner sign-off pending (decision D3 in `component-libraries-next-plan.md`).
+**Status:** accepted — **GO, scoped to `Thresholder`** (owner sign-off
+2026-12-09). Implementation is the next phase; the spike itself changed no
+production code.
 **Branch / HEAD at writing:** `feat/tfm-foundation-models` (pre-P1 HEAD `06efc0b`;
 P1/P2 landed in the same branch after this spike).
 **Question:** can a curated component row be constructed with arguments
