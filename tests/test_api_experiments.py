@@ -524,10 +524,15 @@ def test_components_endpoint_shape(client):
             "description",
             "params",
             "preselected",
+            "library",
             "available",
             "install_extra",
         }
         assert row["role"] in ("estimator", "transformer", "sampler")
+        # Every row names its pack so the editor can group/filter by library and
+        # Settings can hide one wholesale; the field is never derived in the
+        # browser from the class name.
+        assert row["library"], row["fqn"]
         if row["role"] == "transformer":
             assert "task" not in row
         else:  # estimator or sampler rows are task-tagged (samplers: classification only)
@@ -613,9 +618,10 @@ def test_components_split_by_task(client):
     rows = client.get("/api/experiments/components").json()["components"]
     clf = [r for r in rows if r.get("task") == "classification"]
     reg = [r for r in rows if r.get("task") == "regression"]
-    # exact curated counts: 9 classifiers + 3 samplers, 9 regressors
-    # (the TabICLv2 foundation-model rows add one of each)
-    assert len(clf) == 12 and len(reg) == 9
+    # exact curated counts: 13 classifiers (9 sklearn/boosting + 4 scikit-lego)
+    # + 3 samplers, 14 regressors (9 + 5 scikit-lego). Adding a row to the
+    # catalog means updating these two numbers *and* the row-presence test.
+    assert len(clf) == 16 and len(reg) == 14
     # a classifier FQN must never appear under regression (and vice versa)
     clf_names = {r["fqn"] for r in clf if r["role"] == "estimator"}
     reg_names = {r["fqn"] for r in reg}
@@ -687,6 +693,81 @@ def test_catalog_validates_with_tabicl():
     from api.experiment_catalog import validate_catalog
 
     assert validate_catalog() == []
+
+
+#: The optional packs added for the visual editor's library filter: one tuple per
+#: row, (fqn, library, role, task). This list is the pin behind
+#: ``test_components_split_by_task``'s counts, so a dropped or re-tagged row
+#: fails here by name.
+COMPONENT_PACK_ROWS = (
+    # feature-engine: numeric imputers, transforms, discretisers and selectors.
+    ("feature_engine.imputation.mean_median.MeanMedianImputer", "feature-engine", "transformer", None),
+    ("feature_engine.imputation.arbitrary_number.ArbitraryNumberImputer", "feature-engine", "transformer", None),
+    ("feature_engine.imputation.missing_indicator.AddMissingIndicator", "feature-engine", "transformer", None),
+    ("feature_engine.outliers.winsorizer.Winsorizer", "feature-engine", "transformer", None),
+    ("feature_engine.discretisation.equal_frequency.EqualFrequencyDiscretiser", "feature-engine", "transformer", None),
+    ("feature_engine.discretisation.equal_width.EqualWidthDiscretiser", "feature-engine", "transformer", None),
+    ("feature_engine.discretisation.geometric_width.GeometricWidthDiscretiser", "feature-engine", "transformer", None),
+    ("feature_engine.scaling.mean_normalization.MeanNormalizationScaler", "feature-engine", "transformer", None),
+    ("feature_engine.transformation.yeojohnson.YeoJohnsonTransformer", "feature-engine", "transformer", None),
+    ("feature_engine.transformation.log.LogCpTransformer", "feature-engine", "transformer", None),
+    ("feature_engine.transformation.arcsinh.ArcSinhTransformer", "feature-engine", "transformer", None),
+    ("feature_engine.selection.drop_constant_features.DropConstantFeatures", "feature-engine", "transformer", None),
+    ("feature_engine.selection.drop_duplicate_features.DropDuplicateFeatures", "feature-engine", "transformer", None),
+    ("feature_engine.selection.drop_correlated_features.DropCorrelatedFeatures", "feature-engine", "transformer", None),
+    (
+        "feature_engine.selection.smart_correlation_selection.SmartCorrelatedSelection",
+        "feature-engine",
+        "transformer",
+        None,
+    ),
+    # scikit-lego: transformers …
+    ("sklego.preprocessing.columncapper.ColumnCapper", "lego", "transformer", None),
+    ("sklego.preprocessing.monotonicspline.MonotonicSplineTransformer", "lego", "transformer", None),
+    ("sklego.preprocessing.intervalencoder.IntervalEncoder", "lego", "transformer", None),
+    ("sklego.preprocessing.randomadder.RandomAdder", "lego", "transformer", None),
+    ("sklego.preprocessing.projections.OrthogonalTransformer", "lego", "transformer", None),
+    # … and statistical estimators.
+    ("sklego.mixture.gmm_classifier.GMMClassifier", "lego", "estimator", "classification"),
+    ("sklego.naive_bayes.GaussianMixtureNB", "lego", "estimator", "classification"),
+    ("sklego.mixture.bayesian_gmm_classifier.BayesianGMMClassifier", "lego", "estimator", "classification"),
+    ("sklego.neighbors.BayesianKernelDensityClassifier", "lego", "estimator", "classification"),
+    ("sklego.linear_model.LADRegression", "lego", "estimator", "regression"),
+    ("sklego.linear_model.QuantileRegression", "lego", "estimator", "regression"),
+    ("sklego.linear_model.ImbalancedLinearRegression", "lego", "estimator", "regression"),
+    ("sklego.linear_model.DeadZoneRegressor", "lego", "estimator", "regression"),
+    ("sklego.linear_model.LowessRegression", "lego", "estimator", "regression"),
+)
+
+
+def test_optional_component_packs_are_in_the_catalog(client):
+    rows = {row["fqn"]: row for row in client.get("/api/experiments/components").json()["components"]}
+    missing = [fqn for fqn, *_ in COMPONENT_PACK_ROWS if fqn not in rows]
+    assert not missing, f"catalog rows dropped: {missing}"
+    for fqn, library, role, task in COMPONENT_PACK_ROWS:
+        row = rows[fqn]
+        assert (row["library"], row["role"], row.get("task")) == (library, role, task), fqn
+        assert row["install_extra"] == library, fqn
+        # An optional pack must never become a default: the presets stay as they are.
+        assert not row.get("preselected"), fqn
+
+
+def test_component_pack_availability_tracks_the_extra(client, monkeypatch):
+    """A pack that is not installed greys out with its own install command."""
+    import api.experiment_catalog as catalog
+
+    real = catalog.is_available
+    missing = {"sklego", "feature_engine"}
+    monkeypatch.setattr(
+        catalog, "is_available", lambda module: False if module in missing else real(module)
+    )
+    rows = {row["fqn"]: row for row in client.get("/api/experiments/components").json()["components"]}
+    for fqn, library, *_ in COMPONENT_PACK_ROWS:
+        assert rows[fqn]["available"] is False, fqn
+        assert rows[fqn]["install_extra"] == library
+    # The annotation does not leak onto the core rows.
+    assert rows["sklearn.linear_model.LogisticRegression"]["available"] is True
+    assert rows["sklearn.linear_model.LogisticRegression"]["install_extra"] is None
 
 
 def test_gradient_boosting_in_catalog(client):
