@@ -295,6 +295,11 @@ component whose backend is absent raises an error that names the extra::
      - tabicl (pulls torch)
      - the TabICLv2 foundation-model rows; standalone, see *Foundation models*
        below
+   * - ``[lego]`` / ``[feature-engine]`` / ``[components]``
+     - scikit-lego / feature-engine / both
+     - the optional component packs in the visual search-space editor
+       (``[components]`` is the umbrella; both are torch-free and part of
+       ``[all]``)
    * - ``[sensitivity]``
      - SALib
      - ``SensAprx`` (Sobol / Morris / delta)
