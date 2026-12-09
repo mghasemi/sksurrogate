@@ -841,7 +841,9 @@ the same folds for every row, together with the fitted weights and the
 calibration before/after table.
 
 **Refinements** holds three optional stages, each of which is stored with the
-model:
+model. Each stage is its own block: tick it to enable the settings beneath it,
+and an unticked stage keeps its settings visible but disabled, so the cost of
+switching it on is never hidden.
 
 * **Calibrate each member** wraps every member's scores in a probability map
   (sigmoid or isotonic) before the merge, with the number of folds used to fit the

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import type { ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 
@@ -46,10 +47,12 @@ function ParameterField({
 }) {
   const width = { flex: "0 1 190px", minWidth: 150 };
   if (spec.type === "boolean") {
+    // `.checkbox-row` (not `.field`): a checkbox inside a `.field` picks up the
+    // text-input width and height and renders as a full-width slab.
     return (
       <label
-        className="field"
-        style={{ display: "flex", gap: 6, alignItems: "center", alignSelf: "flex-end", marginBottom: 6 }}
+        className="checkbox-row"
+        style={{ alignSelf: "flex-end", marginBottom: 0, flex: "0 0 auto", minWidth: 0 }}
         title={spec.help}
       >
         <input
@@ -107,6 +110,41 @@ function ParameterField({
       ) : (
         <input value={String(value ?? "")} disabled={disabled} onChange={(e) => onChange(e.target.value)} />
       )}
+    </div>
+  );
+}
+
+/**
+ * One optional stage of the combination: a toggle, what it does, and the settings
+ * it governs, wrapped in a single bordered block. The toggle and its controls used
+ * to sit in separate columns (checkbox on the left, right-aligned controls on the
+ * right), which read as three unrelated forms and pushed the last fields into the
+ * card edge.
+ */
+function Refinement({
+  title,
+  note,
+  checked,
+  disabled,
+  onChange,
+  children,
+}: {
+  title: string;
+  /** Tooltip on the toggle; the long-form caveat goes in `children` as a hint. */
+  note?: string;
+  checked: boolean;
+  disabled?: boolean;
+  onChange: (checked: boolean) => void;
+  children: ReactNode;
+}) {
+  return (
+    <div className={`refinement${checked ? "" : " off"}`}>
+      <label className="refinement-head" title={note}>
+        <input type="checkbox" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
+        <span>{title}</span>
+        {disabled && <span className="refinement-note">— not available for this task</span>}
+      </label>
+      <div className="refinement-body">{children}</div>
     </div>
   );
 }
@@ -400,13 +438,6 @@ export default function EnsemblesPage() {
             <label>Name (optional)</label>
             <input value={label} onChange={(e) => setLabel(e.target.value)} placeholder="e.g. lr + trees, soft" />
           </div>
-          <label
-            className="field"
-            style={{ display: "flex", gap: 6, alignItems: "center", alignSelf: "flex-end", marginBottom: 6 }}
-          >
-            <input type="checkbox" checked={register} onChange={(e) => setRegister(e.target.checked)} />
-            register as candidate
-          </label>
         </div>
 
         {activeMethod && activeMethod.parameters.length > 0 && (
@@ -444,9 +475,17 @@ export default function EnsemblesPage() {
 
         {(formError || fitMut.isError) && <ErrorNote error={formError ?? fitMut.error ?? "Could not submit."} />}
 
-        <button className="btn primary" disabled={!task || fitMut.isPending || candidates.length === 0} onClick={onSubmit}>
-          {fitMut.isPending ? "Submitting…" : "Fit ensemble"}
-        </button>
+        <div className="form-actions">
+          <button className="btn primary" disabled={!task || fitMut.isPending || candidates.length === 0} onClick={onSubmit}>
+            {fitMut.isPending ? "Submitting…" : "Fit ensemble"}
+          </button>
+          {/* An option on the submitted run, not a form field — it lives with the
+              button that applies it instead of floating at the end of the row. */}
+          <label className="checkbox-row" title="Publish the fitted ensemble as a member the next combination can pick.">
+            <input type="checkbox" checked={register} onChange={(e) => setRegister(e.target.checked)} />
+            Register as candidate
+          </label>
+        </div>
       </Card>
 
       {/*
@@ -459,177 +498,170 @@ export default function EnsemblesPage() {
         sub="Optional stages around the combination. Each one is recorded with the model, so a score can always be traced to the procedure that produced it."
       >
         <div className="stack">
-          <div className="row" style={{ alignItems: "flex-end", gap: 12 }}>
-            <label className="field" style={{ display: "flex", gap: 6, alignItems: "center", marginBottom: 6 }}>
-              <input
-                type="checkbox"
-                checked={calibrationOn}
-                disabled={!calibrationAllowed}
-                onChange={(e) => setCalibrationOn(e.target.checked)}
-              />
-              calibrate each member
-            </label>
-            <div className="field fixed" style={{ flex: "0 1 170px", minWidth: 140 }}>
-              <label>Calibration method</label>
-              <select
-                value={calibration.method}
-                disabled={!calibrationOn}
-                onChange={(e) => setCalibration({ ...calibration, method: e.target.value })}
-              >
-                {(methodsQ.data?.calibration.methods ?? [{ value: "sigmoid", label: "Sigmoid (Platt)", help: "" }]).map(
-                  (option) => (
+          <Refinement
+            title="Calibrate each member"
+            checked={calibrationOn}
+            disabled={!calibrationAllowed}
+            onChange={setCalibrationOn}
+            note="Maps each member's scores to probabilities with a cross-validated calibrator."
+          >
+            <div className="row">
+              <div className="field fixed" style={{ flex: "0 1 170px", minWidth: 140 }}>
+                <label>Calibration method</label>
+                <select
+                  value={calibration.method}
+                  disabled={!calibrationOn}
+                  onChange={(e) => setCalibration({ ...calibration, method: e.target.value })}
+                >
+                  {(methodsQ.data?.calibration.methods ?? [{ value: "sigmoid", label: "Sigmoid (Platt)", help: "" }]).map(
+                    (option) => (
+                      <option key={option.value} value={option.value} title={option.help}>
+                        {option.label}
+                      </option>
+                    ),
+                  )}
+                </select>
+              </div>
+              <div className="field fixed" style={{ flex: "0 1 110px", minWidth: 100 }}>
+                <label>Calibration folds</label>
+                <input
+                  type="number"
+                  min={2}
+                  max={20}
+                  disabled={!calibrationOn}
+                  value={calibration.cv}
+                  onChange={(e) => setCalibration({ ...calibration, cv: Number(e.target.value) })}
+                />
+              </div>
+              <div className="field fixed" style={{ flex: "0 1 150px", minWidth: 130 }}>
+                <label>Calibrators</label>
+                <select
+                  value={calibration.ensemble}
+                  disabled={!calibrationOn}
+                  onChange={(e) => setCalibration({ ...calibration, ensemble: e.target.value })}
+                >
+                  <option value="auto">auto</option>
+                  <option value="per_fold">one per fold</option>
+                  <option value="single">one on OOF scores</option>
+                </select>
+              </div>
+            </div>
+            {!calibrationAllowed && (
+              <p className="hint">
+                This task's models are {methodsQ.data?.family?.toLowerCase() ?? "not classified"} models. Per-member
+                calibration maps a classifier's scores to probabilities, so it is available on classification tasks
+                only — and the server refuses it for regression members.
+              </p>
+            )}
+          </Refinement>
+
+          <Refinement
+            title="Optimize member weights"
+            checked={weightsOn}
+            disabled={!weightsAllowed || hasExplicitWeights}
+            onChange={setWeightsOn}
+            note={methodsQ.data?.weight_optimization.note}
+          >
+            <div className="row">
+              <div className="field fixed" style={{ flex: "0 1 210px", minWidth: 170 }}>
+                <label>Strategy</label>
+                <select
+                  value={weights.strategy}
+                  disabled={!weightsOn}
+                  onChange={(e) => setWeights({ ...weights, strategy: e.target.value })}
+                >
+                  {(methodsQ.data?.weight_optimization.strategies ?? [
+                    { value: "least_squares", label: "Least squares (Brier/MSE)", help: "" },
+                  ]).map((option) => (
                     <option key={option.value} value={option.value} title={option.help}>
                       {option.label}
                     </option>
-                  ),
-                )}
-              </select>
-            </div>
-            <div className="field fixed" style={{ flex: "0 1 110px", minWidth: 100 }}>
-              <label>Calibration folds</label>
-              <input
-                type="number"
-                min={2}
-                max={20}
-                disabled={!calibrationOn}
-                value={calibration.cv}
-                onChange={(e) => setCalibration({ ...calibration, cv: Number(e.target.value) })}
-              />
-            </div>
-            <div className="field fixed" style={{ flex: "0 1 150px", minWidth: 130 }}>
-              <label>Calibrators</label>
-              <select
-                value={calibration.ensemble}
-                disabled={!calibrationOn}
-                onChange={(e) => setCalibration({ ...calibration, ensemble: e.target.value })}
-              >
-                <option value="auto">auto</option>
-                <option value="per_fold">one per fold</option>
-                <option value="single">one on OOF scores</option>
-              </select>
-            </div>
-          </div>
-          {!calibrationAllowed && (
-            <p className="hint">
-              This task's models are {methodsQ.data?.family?.toLowerCase() ?? "not classified"} models. Per-member
-              calibration maps a classifier's scores to probabilities, so it is available on classification tasks
-              only — and the server refuses it for regression members.
-            </p>
-          )}
-
-          <div className="row" style={{ alignItems: "flex-end", gap: 12 }}>
-            <label
-              className="field"
-              style={{ display: "flex", gap: 6, alignItems: "center", marginBottom: 6 }}
-              title={methodsQ.data?.weight_optimization.note}
-            >
-              <input
-                type="checkbox"
-                checked={weightsOn}
-                disabled={!weightsAllowed || hasExplicitWeights}
-                onChange={(e) => setWeightsOn(e.target.checked)}
-              />
-              optimize member weights
-            </label>
-            <div className="field fixed" style={{ flex: "0 1 210px", minWidth: 170 }}>
-              <label>Strategy</label>
-              <select
-                value={weights.strategy}
-                disabled={!weightsOn}
-                onChange={(e) => setWeights({ ...weights, strategy: e.target.value })}
-              >
-                {(methodsQ.data?.weight_optimization.strategies ?? [
-                  { value: "least_squares", label: "Least squares (Brier/MSE)", help: "" },
-                ]).map((option) => (
-                  <option key={option.value} value={option.value} title={option.help}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-            {weights.strategy === "greedy" ? (
-              <div className="field fixed" style={{ flex: "0 1 110px", minWidth: 100 }}>
-                <label>Rounds</label>
-                <input
-                  type="number"
-                  min={1}
-                  max={500}
-                  disabled={!weightsOn}
-                  value={weights.rounds}
-                  onChange={(e) => setWeights({ ...weights, rounds: Number(e.target.value) })}
-                />
+                  ))}
+                </select>
               </div>
-            ) : weights.strategy === "dirichlet" ? (
-              <div className="field fixed" style={{ flex: "0 1 110px", minWidth: 100 }}>
-                <label>Samples</label>
-                <input
-                  type="number"
-                  min={10}
-                  max={5000}
-                  disabled={!weightsOn}
-                  value={weights.samples}
-                  onChange={(e) => setWeights({ ...weights, samples: Number(e.target.value) })}
-                />
-              </div>
-            ) : (
-              <div className="field fixed" style={{ flex: "0 1 110px", minWidth: 100 }}>
-                <label>Cross-validation</label>
-                <input value="out-of-fold" disabled readOnly />
-              </div>
+              {weights.strategy === "greedy" ? (
+                <div className="field fixed" style={{ flex: "0 1 110px", minWidth: 100 }}>
+                  <label>Rounds</label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={500}
+                    disabled={!weightsOn}
+                    value={weights.rounds}
+                    onChange={(e) => setWeights({ ...weights, rounds: Number(e.target.value) })}
+                  />
+                </div>
+              ) : weights.strategy === "dirichlet" ? (
+                <div className="field fixed" style={{ flex: "0 1 110px", minWidth: 100 }}>
+                  <label>Samples</label>
+                  <input
+                    type="number"
+                    min={10}
+                    max={5000}
+                    disabled={!weightsOn}
+                    value={weights.samples}
+                    onChange={(e) => setWeights({ ...weights, samples: Number(e.target.value) })}
+                  />
+                </div>
+              ) : (
+                <div className="field fixed" style={{ flex: "0 1 110px", minWidth: 100 }}>
+                  <label>Cross-validation</label>
+                  <input value="out-of-fold" disabled readOnly />
+                </div>
+              )}
+            </div>
+            {!weightsAllowed && (
+              <p className="hint">
+                Weights merge members by a weighted vote or average, so they do not apply to stacking — it learns
+                its own combination in the meta-learner.
+              </p>
             )}
-          </div>
-          {!weightsAllowed && (
-            <p className="hint">
-              Weights merge members by a weighted vote or average, so they do not apply to stacking — it learns
-              its own combination in the meta-learner.
-            </p>
-          )}
-          {hasExplicitWeights && (
-            <p className="hint">
-              A weight vector is already typed in the parameters above. Clear it to let the optimizer fit one
-              instead — the server refuses both at once.
-            </p>
-          )}
+            {hasExplicitWeights && (
+              <p className="hint">
+                A weight vector is already typed in the parameters above. Clear it to let the optimizer fit one
+                instead — the server refuses both at once.
+              </p>
+            )}
+          </Refinement>
 
-          <div className="row" style={{ alignItems: "flex-end", gap: 12 }}>
-            <label
-              className="field"
-              style={{ display: "flex", gap: 6, alignItems: "center", marginBottom: 6 }}
-              title="Refits the members, their calibration and the weights inside every outer fold."
-            >
-              <input type="checkbox" checked={honestOn} onChange={(e) => setHonestOn(e.target.checked)} />
-              honest nested estimate
-            </label>
-            <div className="field fixed" style={{ flex: "0 1 110px", minWidth: 100 }}>
-              <label>Outer folds</label>
-              <input
-                type="number"
-                min={2}
-                max={20}
-                disabled={!honestOn}
-                value={honest.folds}
-                onChange={(e) => setHonest({ ...honest, folds: Number(e.target.value) })}
-              />
+          <Refinement
+            title="Honest nested estimate"
+            checked={honestOn}
+            onChange={setHonestOn}
+            note="Refits the members, their calibration and the weights inside every outer fold."
+          >
+            <div className="row">
+              <div className="field fixed" style={{ flex: "0 1 110px", minWidth: 100 }}>
+                <label>Outer folds</label>
+                <input
+                  type="number"
+                  min={2}
+                  max={20}
+                  disabled={!honestOn}
+                  value={honest.folds}
+                  onChange={(e) => setHonest({ ...honest, folds: Number(e.target.value) })}
+                />
+              </div>
+              <div className="field fixed" style={{ flex: "0 1 110px", minWidth: 100 }}>
+                <label>Inner folds</label>
+                <input
+                  type="number"
+                  min={2}
+                  max={20}
+                  disabled={!honestOn}
+                  value={honest.inner_folds}
+                  onChange={(e) => setHonest({ ...honest, inner_folds: Number(e.target.value) })}
+                />
+              </div>
             </div>
-            <div className="field fixed" style={{ flex: "0 1 110px", minWidth: 100 }}>
-              <label>Inner folds</label>
-              <input
-                type="number"
-                min={2}
-                max={20}
-                disabled={!honestOn}
-                value={honest.inner_folds}
-                onChange={(e) => setHonest({ ...honest, inner_folds: Number(e.target.value) })}
-              />
-            </div>
-          </div>
-          <p className="hint">
-            {honestOn
-              ? `Costs about ${honest.folds} × (members${calibrationOn ? " + calibration" : ""}${
-                  weightsOn ? " + weight search" : ""
-                }) fits, and reports the score of the procedure rather than of this one fitted model.`
-              : "Without it, the ensemble's cross-validated score is the one the weight search was fitted against — jointly optimistic with the member scores next to it."}
-          </p>
+            <p className="hint">
+              {honestOn
+                ? `Costs about ${honest.folds} × (members${calibrationOn ? " + calibration" : ""}${
+                    weightsOn ? " + weight search" : ""
+                  }) fits, and reports the score of the procedure rather than of this one fitted model.`
+                : "Without it, the ensemble's cross-validated score is the one the weight search was fitted against — jointly optimistic with the member scores next to it."}
+            </p>
+          </Refinement>
         </div>
       </Card>
 
