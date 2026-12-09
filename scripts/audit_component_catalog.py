@@ -297,7 +297,7 @@ def _engine_parameters(estimator, params: dict[str, Any]) -> dict[str, Any]:
 
 
 def _fit_probe_width(cls, params: dict[str, Any], role: str, task: str | None, width: int) -> None:
-    """``_fit_probe`` against a frame of ``width`` columns."""
+    """Fit one configuration on a frame of ``width`` columns; raises on failure."""
     from sklearn.base import is_classifier, is_regressor
     from sklearn.linear_model import Ridge
     from sklearn.pipeline import Pipeline

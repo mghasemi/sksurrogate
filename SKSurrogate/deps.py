@@ -37,6 +37,7 @@ from typing import Any
 __all__ = [
     "EXTRA_FOR_MODULE",
     "MissingOptionalDependency",
+    "PROVENANCE_PACKAGES",
     "extra_for",
     "is_available",
     "require",
