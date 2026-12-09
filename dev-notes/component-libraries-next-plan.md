@@ -1,8 +1,13 @@
 # Component libraries — remaining work (post-0.9.0)
 
-**Status:** proposed — no code written; every item below is decision-gated.
-**Base:** `feat/tfm-foundation-models` @ `c9bf815` (28 commits ahead of `master`, 0
-behind; draft PR #39 is the merge vehicle and stays in draft).
+**Status:** in progress — **P1, P2 and P4 landed** on
+`feat/tfm-foundation-models` (raw-frame directive, ten encoder rows, audit raw
+probe, confusion-rate scorers; docs + changelog in the same commits). **P3 spike
+complete** — `dev-notes/constructor-args-adr.md` recommends GO scoped to
+`Thresholder`, owner sign-off pending. **P5 (release cut) and P6 (tracker sync)
+open**; P5 needs the owner's Docker Hub/PyPI tokens.
+**Base:** `feat/tfm-foundation-models` @ `c9bf815` (draft PR #39 is the merge
+vehicle and stays in draft).
 **Parent document:** `dev-notes/component-libraries-plan.md` — P1–P5 landed
 (PR #38, merge commit `8989c7f`). This document owns only what that one left open.
 
@@ -25,7 +30,7 @@ P4c = #72, P5 = #73, P6 = #74).
 |---|---|---|---|---|
 | 1 | A **raw-frame mode** so feature-engine's categorical encoders can run | core directive + API + UI contract | **Yes — core engine** | 1 phase + leakage note |
 | 2 | **Constructor arguments** in the catalog (meta estimators, sub-estimator selectors, mlxtend ensembles) | core construction path + catalog schema + UI | **Yes — core engine** | 1 spike + 1–2 phases |
-| 3a | scikit-lego **metrics** as scoring options | new scoring surface | No (additive endpoint) | 1 phase, narrow scope |
+| 3a | scikit-lego **metrics** as scoring options | new scoring surface | No (additive endpoint) | **landed** — scikit-lego 0.9.10 no longer ships the plain rates, so the four are project-defined |
 | 3b | **Group-aware splitters** (`GroupTimeSeriesSplit`, group CV) | data contract (group column) | Medium | decision-gated |
 | 3c | feature-engine **time-series transformers** (`LagFeatures`, `WindowFeatures`, `ExpandingWindowFeatures`) | temporal surface | Yes — different feature surface | deferred |
 | 4 | **Release mechanics** for 0.9.0 | version/changelog/tag/PyPI/Docker/Pages | No | hours |
@@ -65,6 +70,20 @@ encoder rows are permanently invalid candidates (measured in
 `component-libraries-plan.md` §3.2).
 
 ### Design
+
+**Landed (P1/P2).** The roster is `SKSurrogate/frame_native.py`
+(`FRAME_NATIVE_COMPONENTS` + `is_frame_native`, re-exported by
+`api/experiment_catalog.py`); it lives in the core package because
+`SKSurrogate/DataProcess.py` needs it too (frame-tolerant bundles and nested CV),
+and the layer test forbids a core→api import. Two intentional deviations from the
+sketch below: (a) `AML(frame_native=...)` accepts a predicate as well as a
+collection, so the two `category_encoders.*` names are not a frozen list; (b) the
+API entry point is `split_frame_directive` in `api/training.py`, called in the
+router *before* the job exists and again inside both fit functions. The
+single-pipeline path reuses it (`require_frame_native=False`, first step checked
+from `seq` via `validate_frame_pipeline`), because the Experiments page
+re-optimizes encoder-first pipelines and a raw-frame bundle must stay
+re-optimizable.
 
 1. Reserved key in the search-space document, parsed exactly like `stacking`
    (`api/training.py:1211-1273`): `extract_frame_directive(config)` returns
@@ -175,10 +194,22 @@ with the nested estimator intact.
 
 ## 5. Item 3 — the non-pipeline surfaces
 
-### 3a. scikit-lego metrics as scorers (recommended first, narrow)
+### 3a. scikit-lego metrics as scorers (landed, re-scoped)
 
-`api/routers/experiments.py:188` already serves a curated scorer list. Add only
-the **plain two-argument** metrics (`false_positive_rate`, `false_negative_rate`,
+**Measured before implementing:** scikit-lego 0.9.10 does **not** ship
+`false_positive_rate`, `false_negative_rate`, `true_negative_rate` or
+`true_positive_rate`; its `sklego.metrics` module now only contains
+`correlation_score`, `p_percent_score`, `equal_opportunity_score` and
+`subset_score`. The plan's "add the plain two-argument metrics" therefore had no
+source. The four rates were implemented in `SKSurrogate/scoring.py` and exposed
+through the same `make_scorer` contract (`build_custom_scorer`), with
+`higher_is_better` on every dropdown option and a direction-aware
+`scoring_display`. `fit_experiment_bundle`/`fit_pipeline_bundle` resolve the name
+to the scorer object before handing it to `AML` (a bare custom name is not in
+`get_scorer_names()`); the payload keeps the name. Binary targets only: a
+multi-class target raises a named error rather than reporting one class's rate.
+
+*(Original text, for the record:)* `api/routers/experiments.py:188` already serves a curated scorer list. Add only the **plain two-argument** metrics (`false_positive_rate`, `false_negative_rate`,
 `true_negative_rate`, `true_positive_rate`, …) via `make_scorer(...,
 greater_is_better=False)`, with the direction recorded in the payload — the
 score-orientation rules in `sksurrogate-plan-execution` (`references/metric-surfaces.md`)
@@ -234,11 +265,11 @@ secrets; this step cannot be done unattended without them.
 
 | Phase | Deliverable | Files | Acceptance |
 |---|---|---|---|
-| **P1** | `frame: raw` plumbing, first-step validation, allowlist | `api/training.py`, `SKSurrogate/aml.py`, `SKSurrogate/structsearch.py`, `api/experiment_catalog.py` | §3 acceptance: directive-on run finite; directive-off run identical to `c9bf815`; validation 400 without an encoder |
-| **P2** | The ten encoder rows + `CategoricalImputer`/`MatchCategories` | `api/experiment_catalog.py`, `tests/test_api_experiments.py`, audit allowlist | audit passes with the new rows **under the raw-frame probe** (the audit grows a second fit mode); catalog counts pinned again |
-| **P3** | Constructor-args spike: ADR + one prototype (`Thresholder`) | `dev-notes/constructor-args-adr.md`, throwaway branch | go/no-go recorded; if go, the resolver’s diff and its test plan are in the ADR |
-| **P4** | scikit-lego plain metrics as scorers | `api/routers/experiments.py`, `webui/src/pages/Experiments.tsx`, `api/training.py` | metric appears in the dropdown, direction recorded, a run using it scores finitely; a regression test for the direction |
-| **P5** | Release cut | version, changelog, `docs/images/…png` | post-merge `master` CI green; `pip install sksurrogate==0.9.0` in a clean venv imports and the catalog reports 58 rows |
+| **P1** | `frame: raw` plumbing, first-step validation, allowlist | `api/training.py`, `SKSurrogate/aml.py`, `SKSurrogate/frame_native.py`, `api/experiment_catalog.py`, `SKSurrogate/DataProcess.py` | **Landed.** Directive-on run finite with the encoder first; directive-off run selects the numeric pipeline and records the encoder invalid; a numeric-only raw space is a 400 with no job (`tests/test_mixed_type_experiments.py`, `tests/test_component_packs.py`) |
+| **P2** | The ten encoder rows + `CategoricalImputer`/`MatchCategories` | `api/experiment_catalog.py`, `tests/test_api_experiments.py`, `tests/test_component_catalog_audit.py`, audit raw probe | **Landed.** All ten rows pass the audit under a new raw-frame probe (string frame, numeric encoder after object-preserving rows); catalog 58 → 68 rows; `frame_native` annotation pinned |
+| **P3** | Constructor-args spike: ADR + one prototype (`Thresholder`) | `dev-notes/constructor-args-adr.md`, throwaway script | **Spike landed.** Resolver 19 executable lines, Thresholder CV scores `[0.910, 0.910, 0.924]`; recommendation GO scoped to `Thresholder`, owner sign-off pending |
+| **P4** | scikit-lego plain metrics as scorers | `SKSurrogate/scoring.py`, `api/training.py`, tests | **Landed, re-scoped.** scikit-lego 0.9.10 removed the plain rate helpers; four project-defined confusion rates with `higher_is_better`, a finite run and a direction test |
+| **P5** | Release cut | version, changelog, `docs/images/…png` | **Open — owner's tokens.** Post-merge `master` CI green; `pip install sksurrogate==0.9.0` in a clean venv imports and the catalog reports **68** rows (58 before P2) |
 | **P6** | Docs + tracker sync | `docs/ui-manual.rst`, `readme.rst`, Vikunja | rendered page grep; tracker rows point back here |
 
 P1 and P2 are one shippable increment (the rows are useless without the
@@ -251,10 +282,10 @@ independent and can ship on its own. P5 depends on the owner, not on code.
 
 | # | Decision | Recommendation |
 |---|---|---|
-| **D1** | Raw-frame directive: build it, or leave encoders documented-only? | **Build it** — it is the only item here with clear user value, and it is contained behind a default-off key. |
-| **D2** | First-step rule: curated allowlist vs "any DataFrame-native class" | **Allowlist.** A heuristic ("does it accept object dtype") cannot be decided statically and produces the exact cryptic dtype errors this rule exists to prevent. |
-| **D3** | Constructor args: directive (A), wrappers (B), or won't-do | **Spike (A) against `Thresholder` only**, with a hard stop at 150 lines / no UI beyond read-only. |
-| **D4** | Fairness metrics with `sensitive_feature` | **Defer.** They need a per-task sensitive-column declaration threaded through CV; that is a data-contract plan, not a scorer entry. |
+| **D1** | Raw-frame directive: build it, or leave encoders documented-only? | **Decided: build it** (landed P1). |
+| **D2** | First-step rule: curated allowlist vs "any DataFrame-native class" | **Decided: allowlist** (landed; `SKSurrogate/frame_native.py`). |
+| **D3** | Constructor args: directive (A), wrappers (B), or won't-do | **Spike complete → recommendation GO, scoped to `Thresholder`**; owner sign-off pending (`dev-notes/constructor-args-adr.md`). |
+| **D4** | Fairness metrics with `sensitive_feature` | **Deferred.** The plain four rates shipped (P4); the fairness family still needs a per-task sensitive-column declaration threaded through CV. |
 | **D5** | Group splitters | **Defer** until a named dataset needs them; document the limitation now. |
 | **D6** | Release: do the cut here, or hand the branch over? | Owner’s call — P5 needs the Docker Hub/PyPI tokens. |
 
@@ -274,8 +305,52 @@ independent and can ship on its own. P5 depends on the owner, not on code.
 
 | Risk | Mitigation |
 |---|---|
-| Raw-frame mode silently changes existing runs | directive is default-off; a “frozen score” test compares a control run against `c9bf815` |
-| Target-encoding leakage claims are wrong | fold-local fit is asserted by a test that trains on one fold’s mapping and checks the validation transform does not see it |
+| Raw-frame mode silently changes existing runs | directive is default-off; `test_frame_native_defaults_to_none_so_old_scores_do_not_move` pins the historical path's structure and score, and the API contrast test records the encoder as invalid without the directive |
+| Target-encoding leakage claims are wrong | `test_target_encoder_mapping_never_sees_the_validation_fold` fits the encoder on one fold's complement and asserts a level that exists only in validation is absent from the learned mapping |
 | Constructor spec language grows unbounded | the P3 ADR has a hard line budget and one-family scope; otherwise close as won’t-do |
 | Release cut on a branch that also carries TabICL | the changelog page is shared; run the full gate first, and cut only after PR #39’s CI is green |
 | Docs drift while the plan is open | P6 is part of the increment, not follow-up: `ui-manual.rst` gains a raw-frame subsection in the same commit as P1 |
+
+---
+
+## 11. Progress log
+
+### 2026-12-09 — P1, P2, P4 landed; P3 spike complete
+
+Landed on `feat/tfm-foundation-models`:
+
+- **P1/P2 — raw-frame mode.** `SKSurrogate/frame_native.py` is the single roster
+  (ten feature-engine rows + `category_encoders.*` + a configured
+  `ColumnTransformer`). `AML(frame_native=...)` rejects a non-frame-native first
+  step before any fold and records the reason per candidate; `split_frame_directive`
+  / `validate_frame_pipeline` in `api/training.py` return a named 400 *before* a job
+  exists. `DataProcess` treats frame-native first steps as frame-first, so bundles
+  stay array-tolerant and nested CV does not stack a second encoder. Ten catalog
+  rows + a `frame_native` annotation; the audit grew a raw-frame fit probe
+  (string frame; a numeric encoder follows the object-preserving rows).
+- **P4 — confusion-rate scorers.** scikit-lego 0.9.10 no longer ships the plain
+  rates, so the four are project-defined in `SKSurrogate/scoring.py`; the
+  scoring-options payload carries `higher_is_better` for every option,
+  `scoring_display` knows the direction, and both fit paths resolve the custom
+  name to a `make_scorer` object before `AML` sees it.
+- **Docs.** `docs/ui-manual.rst` (raw-frame subsection, encoder rows, scoring
+  note), `docs/controlplane.rst` (API contract), `docs/changelog/0.9.0.rst`.
+
+Verified (UTC):
+
+- `pytest tests/test_component_packs.py tests/test_mixed_type_experiments.py
+  tests/test_api_experiments.py tests/test_component_catalog_audit.py
+  tests/test_layer_boundaries.py tests/test_repo_layout.py -q` → **76 passed**.
+- Catalog audit: all ten new rows pass under the raw-frame probe; catalog
+  **58 → 68 rows**, `frame_native` on exactly the ten encoder/imputer rows.
+- `npm run build` (`tsc -b && vite build`) passes; an executable Node check of
+  `spaceToModel`/`modelToSpace` round-trips `"frame": "raw"` (key order moves,
+  semantics preserved).
+- Sphinx HTML build exits 0; rendered `ui-manual.html` carries the raw-frame
+  section and `changelog/0.9.0.html` the confusion-rate section.
+- P3 spike: resolver 19 executable lines, `Thresholder` CV
+  `[0.910, 0.910, 0.924]`; recommendation GO scoped to `Thresholder`
+  (`dev-notes/constructor-args-adr.md`).
+
+Open: D3 owner sign-off; P5 release cut (needs the owner's Docker Hub/PyPI
+tokens); P6 Vikunja sync.
