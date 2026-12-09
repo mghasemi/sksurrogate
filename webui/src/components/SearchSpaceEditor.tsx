@@ -12,6 +12,7 @@ import type { CatalogComponent } from "../api/client";
 import { STACKING_COMPONENT } from "../api/client";
 import type { CardModel, ParamModel, SpaceModel } from "../lib/searchspace";
 import { allParamNames, cardFromCatalog } from "../lib/searchspace";
+import { isLibraryHidden, libraryLabel, useHiddenLibraries } from "../lib/componentLibraries";
 import { Badge } from "./ui";
 
 export interface SearchSpaceEditorProps {
@@ -30,6 +31,10 @@ const ROLE_LABEL: Record<CardModel["role"], string> = {
 export default function SearchSpaceEditor(props: SearchSpaceEditorProps) {
   const { model, catalog, activeTask, onChange } = props;
   const [libFilter, setLibFilter] = useState("");
+  const [library, setLibrary] = useState("all");
+  // Settings → Component libraries hides a pack from this panel only; a card
+  // that already names one of its components keeps rendering and submitting.
+  const hiddenLibraries = useHiddenLibraries();
 
   const patchCard = (fqn: string, fn: (c: CardModel) => CardModel) =>
     onChange({ ...model, cards: model.cards.map((c) => (c.fqn === fqn ? fn(c) : c)) });
@@ -83,18 +88,31 @@ export default function SearchSpaceEditor(props: SearchSpaceEditorProps) {
 
   // ---- library panel -------------------------------------------------------
   const q = libFilter.trim().toLowerCase();
+  const visibleCatalog = useMemo(
+    () => (catalog ?? []).filter((row) => !isLibraryHidden(row.library ?? "", hiddenLibraries)),
+    [catalog, hiddenLibraries],
+  );
+  const libraryOptions = useMemo(
+    () =>
+      [...new Set(visibleCatalog.map((row) => row.library).filter((name): name is string => !!name))].sort(
+        (a, b) => libraryLabel(a).localeCompare(libraryLabel(b)),
+      ),
+    [visibleCatalog],
+  );
   const sections: Array<{ title: string; rows: CatalogComponent[] }> = useMemo(() => {
     if (!catalog) return [];
-    const match = (r: CatalogComponent) => !q || r.name.toLowerCase().includes(q) || r.fqn.toLowerCase().includes(q);
-    const estimators = catalog.filter((r) => r.role === "estimator" && r.task === activeTask && match(r));
-    const resamplers = activeTask === "classification" ? catalog.filter((r) => r.role === "sampler" && match(r)) : [];
-    const transformers = catalog.filter((r) => r.role === "transformer" && match(r));
+    const match = (r: CatalogComponent) =>
+      (library === "all" || r.library === library) &&
+      (!q || r.name.toLowerCase().includes(q) || r.fqn.toLowerCase().includes(q));
+    const estimators = visibleCatalog.filter((r) => r.role === "estimator" && r.task === activeTask && match(r));
+    const resamplers = activeTask === "classification" ? visibleCatalog.filter((r) => r.role === "sampler" && match(r)) : [];
+    const transformers = visibleCatalog.filter((r) => r.role === "transformer" && match(r));
     return [
       { title: "Estimators", rows: estimators },
       ...(resamplers.length ? [{ title: "Resamplers (classification)", rows: resamplers }] : []),
       { title: "Transformers", rows: transformers },
     ];
-  }, [catalog, q, activeTask]);
+  }, [catalog, visibleCatalog, q, activeTask, library]);
 
   const addedFqns = new Set(model.cards.map((c) => c.fqn));
   const nFree = model.cards.reduce(
@@ -110,6 +128,18 @@ export default function SearchSpaceEditor(props: SearchSpaceEditorProps) {
     <div className="ss-editor">
       {/* ---------------- library ---------------- */}
       <aside className="ss-library">
+        <select
+          value={library}
+          onChange={(e) => setLibrary(e.target.value)}
+          aria-label="Filter component library by pack"
+          title="Show only one component pack"
+          style={{ width: "100%", marginBottom: 8 }}
+        >
+          <option value="all">All component packs</option>
+          {libraryOptions.map((name) => (
+            <option key={name} value={name}>{libraryLabel(name)}</option>
+          ))}
+        </select>
         <input
           placeholder="Filter components…"
           value={libFilter}
@@ -141,7 +171,12 @@ export default function SearchSpaceEditor(props: SearchSpaceEditorProps) {
                           {row.preselected && <span title="Preselected for this problem type"> ★</span>}
                           {unavailable && <span className="ss-lib-badge"> needs install</span>}
                         </span>
-                        {row.description && <span className="ss-lib-desc">{row.description}</span>}
+                        {row.description && (
+                          <span className="ss-lib-desc">
+                            {row.library && row.library !== "sklearn" ? `${libraryLabel(row.library)} · ` : ""}
+                            {row.description}
+                          </span>
+                        )}
                         {unavailable && <span className="ss-lib-desc">{extraHint}</span>}
                       </span>
                       <button

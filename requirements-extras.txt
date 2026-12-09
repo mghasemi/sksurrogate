@@ -7,6 +7,7 @@
 #
 #   lightgbm, xgboost, rgf-python   -> [lightgbm] / [xgboost] / [rgf] / [gbm] / [estimators]
 #   category-encoders               -> [categorical] / [estimators]
+#   scikit-lego, feature-engine     -> [lego] / [feature-engine] / [components]
 #   SALib                           -> [sensitivity]
 #   eli5, skrebate                  -> [explain]
 #   imbalanced-learn                -> [imbalance]
@@ -21,6 +22,11 @@ lightgbm>=4.6
 xgboost>=2.1
 rgf-python>=3.12.0
 category-encoders
+# Component packs for the visual search-space editor (api/experiment_catalog.py).
+# feature-engine pulls statsmodels; scikit-lego pulls narwhals + sklearn-compat.
+# Both are torch-free, so they may live in this dev/CI manifest.
+scikit-lego>=0.9.10
+feature-engine>=1.9.4
 SALib
 eli5
 skrebate

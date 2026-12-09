@@ -63,6 +63,9 @@ Optional, imported lazily and installed through an extra:
       gradient-boosting backends (``[estimators]`` adds category-encoders too),
     - ``[tabicl]`` — TabICLv2 foundation models (``tabicl``, pulls ``torch``);
       standalone, kept out of ``[estimators]`` and ``[all]``,
+    - ``[lego]``, ``[feature-engine]``, ``[components]`` — the optional component
+      packs for the visual search-space editor (scikit-lego, feature-engine, or
+      both); torch-free and included in ``[all]``,
     - ``[sensitivity]`` — `SALib <https://github.com/SALib/SALib>`_,
     - ``[explain]`` — `ELI5 <https://github.com/TeamHG-Memex/eli5>`_ and skrebate,
     - ``[imbalance]`` — imbalanced-learn, ``[categorical]`` — category-encoders,

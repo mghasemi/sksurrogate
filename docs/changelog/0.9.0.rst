@@ -31,6 +31,50 @@ Foundation-model estimators
   n=5,000 with ``cv=2``. Seeded refits are bitwise identical on CPU; a different
   seed changes the predictions.
 
+Optional component packs
+~~~~~~~~~~~~~~~~~~~~~~~~
+
+* **Added:** two opt-in packs for the Experiments → Advanced component library —
+  ``sksurrogate[feature-engine]`` (``feature-engine>=1.9.4``) and
+  ``sksurrogate[lego]`` (``scikit-lego>=0.9.10``), with ``[components]``
+  installing both. Both are torch-free, so they also join ``[all]`` and the
+  CI/Docker manifest and the catalog stays exercised there.
+* **Added:** 29 catalog rows. feature-engine contributes 15 numeric
+  transformers: mean/median, arbitrary-number and missing-indicator imputers,
+  winsorising, three discretisers (equal-width, equal-frequency, geometric),
+  mean normalisation, Yeo-Johnson / log(1+|x|) / arcsinh transforms, and
+  constant / duplicate / correlated-feature selectors. scikit-lego contributes
+  five transformers (column capping, monotone splines, interval encoding, noise
+  injection, orthogonal projection) and nine estimators (LAD, quantile,
+  asymmetric-loss, dead-zone and LOWESS regression; Gaussian-mixture, Bayesian
+  mixture and kernel-density classification).
+* **Added:** a ``library`` field on every catalog row, a pack filter above the
+  component search box, and **Settings → Component libraries** to hide a pack for
+  this browser. Hiding is a view: a saved search space that already names a
+  hidden pack's component still renders, round-trips and submits.
+* **Added:** ``scripts/audit_component_catalog.py`` and its pytest wrapper. The
+  audit imports every installed row, checks that each search parameter is a real
+  constructor parameter (an unknown key aborts the whole search, not one trial)
+  and fits the component at its parameter corner values. It caught an invalid
+  feature-engine enum spelling (``quantiles``, not ``quantile``), a
+  scale-dependent ``VarianceThreshold`` range that deleted every feature, and an
+  under-sampler ratio that asks imbalanced-learn to *create* majority samples.
+* **Fixed:** ``SensAprx.transform`` and ``CorrelationThreshold.transform``
+  sliced ``X[:, …]`` unconditionally and raised ``InvalidIndexError`` for a
+  DataFrame — so both catalog rows failed for every config-based experiment
+  whose dataset has no categorical column. They now preserve the input
+  container (a frame in, a frame out with the kept column names).
+* **Provenance:** a bundle now records the ``scikit-lego`` / ``feature-engine``
+  version when the pack is installed, and a strict load refuses a bundle whose
+  pack is missing instead of failing later at unpickle with a bare
+  ``ModuleNotFoundError``.
+* **Not added:** mlxtend. Its transformers and regressor do not implement
+  scikit-learn 1.9's tag protocol (``is_classifier`` raises and aborts the whole
+  search), every ensemble and feature selector needs estimator instances in its
+  constructor, and its constructible classifiers expose ``random_seed`` instead of
+  ``random_state``, so the search cannot seed them. It stays usable from your own
+  code and from Raw search-space JSON.
+
 Not bundled
 ~~~~~~~~~~~
 
@@ -44,6 +88,7 @@ Not bundled
 Upgrading
 ~~~~~~~~~
 
-No API change and no change to any existing extra. An ``[estimators]`` or
-``[all]`` install stays torch-free and gains no new packages; only environments
-that add ``[tabicl]`` pull ``torch`` and the TabICL rows.
+No API change. An ``[estimators]`` install is unchanged and still pulls no new
+packages. ``[all]`` now also installs the two torch-free component packs
+(``feature-engine``, ``scikit-lego``); environments that add ``[tabicl]`` pull
+``torch`` and the TabICL rows.

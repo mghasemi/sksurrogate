@@ -590,6 +590,39 @@ Without the extra the two rows still appear in the library, greyed and marked
 environment and reload the page; the rows become selectable without restarting
 the process.
 
+**Optional component packs (feature-engine, scikit-lego).** Two more packs extend
+the library without changing the default install:
+``pip install "sksurrogate[components]"`` installs both, or pick one with
+``sksurrogate[feature-engine]`` / ``sksurrogate[lego]``. feature-engine
+contributes 15 numeric transformers — mean/median, arbitrary-number and
+missing-indicator imputers, winsorising, equal-width / equal-frequency /
+geometric binning, mean normalisation, Yeo-Johnson and log(1+|x|) transforms, and
+constant / duplicate / correlated-feature selectors. scikit-lego contributes five
+transformers (column capping, monotone splines, interval encoding, noise
+injection, orthogonal projection) and nine estimators (LAD, quantile,
+asymmetric-loss, dead-zone and LOWESS regression; Gaussian-mixture, Bayesian
+mixture and kernel-density classification). Rows from a pack whose package is
+missing are greyed exactly like the TabICL rows.
+
+Two controls keep a longer catalog navigable. The **pack selector** above the
+component search box limits the panel to one library, and each row's description
+is prefixed with its pack name. **Settings / Audit → Component libraries** hides
+a pack from the panel for this browser (the preference is stored locally, like
+the API base). Hiding is a view only: a search space that already names a
+component from a hidden pack still renders its card, round-trips unchanged and
+submits — hiding never edits a saved space.
+
+Three families are deliberately absent, for reasons that would otherwise look
+like an oversight: feature-engine's **categorical encoders** (the API one-hot
+encodes categorical columns before your search space runs, so an encoder would
+find no categorical column left), its **row-dropping** imputer and outlier
+trimmer (scikit-learn does not filter the target alongside a shrinking feature
+matrix, so the fold fails with a length mismatch), and **mlxtend** entirely (its
+transformers do not implement scikit-learn 1.9's estimator-tag protocol — using
+one aborts the whole search — its ensembles and selectors need estimator
+instances in the constructor, and its classifiers cannot be seeded by the
+search). All three remain usable from your own code and from Raw JSON.
+
 .. figure:: images/experiments-visual-searchspace.png
    :alt: Experiments page: visual search space with component library, Random Forest / Extra Trees preset cards, and Top pipelines from a classification run and a regression run
    :width: 100%

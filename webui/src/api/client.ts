@@ -3208,6 +3208,12 @@ export interface CatalogComponent {
   /** Rows seeding the editor on first open for their task (D6). */
   preselected?: boolean;
   /**
+   * Pack the row belongs to (`sklearn`, `xgboost`, `lego`, `feature-engine`, …).
+   * The editor groups/filters by it and the Settings page stores the hidden set;
+   * the browser never derives it from the class name.
+   */
+  library?: string;
+  /**
    * False when the row's optional backend (xgboost, lightgbm, rgf, ...) is not
    * installed in this environment; the editor disables "Add" for such rows.
    */

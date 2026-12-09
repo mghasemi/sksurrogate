@@ -12,6 +12,13 @@ task (see decision D6). The RF/ExtraTrees rows deliberately reuse
 :data:`SKSurrogate.aml.PRESET_PARAM_SPECS` so the visual defaults and the preset
 payloads cannot drift apart.
 
+Rows are grouped into *libraries* (``LIBRARY_BY_MODULE``): the curated core
+(``sklearn``, ``sksurrogate``, ``imblearn``) plus optional packs installed
+through an extra — ``lightgbm``, ``xgboost``, ``rgf``, ``tabicl``, ``lego``
+(scikit-lego) and ``feature-engine``. A pack whose package is not installed is
+still listed so the editor can name the exact ``pip install`` command; the
+Settings page lets a user hide packs they do not use.
+
 Parameters are included only when they materially affect performance *and* map
 to a spec-convertible type (real / integer / categorical). Boolean flags
 (``SVC.probability``, ``SimpleImputer.add_indicator``), string-valued objectives
@@ -165,6 +172,38 @@ EXPERIMENT_COMPONENTS: list[dict[str, object]] = [
             "class_shuffle_method": {"type": "categorical", "items": ["none", "shift", "random", "latin"]},
         },
     },
+    {
+        "fqn": "sklego.mixture.gmm_classifier.GMMClassifier",
+        "name": "GMM Classifier",
+        "role": "estimator",
+        "task": "classification",
+        "description": "Generative Gaussian-mixture classifier (one mixture per class); a smooth, non-linear alternative to trees.",
+        "params": {"n_components": {"type": "integer", "low": 1, "high": 5}},
+    },
+    {
+        "fqn": "sklego.naive_bayes.GaussianMixtureNB",
+        "name": "Gaussian Mixture NB",
+        "role": "estimator",
+        "task": "classification",
+        "description": "Naive-Bayes-style classifier that models each class density as a Gaussian mixture.",
+        "params": {"n_components": {"type": "integer", "low": 1, "high": 5}},
+    },
+    {
+        "fqn": "sklego.mixture.bayesian_gmm_classifier.BayesianGMMClassifier",
+        "name": "Bayesian GMM (clf)",
+        "role": "estimator",
+        "task": "classification",
+        "description": "Bayesian Gaussian mixture; the Dirichlet prior prunes unused components, so wide n_components is safe.",
+        "params": {"n_components": {"type": "integer", "low": 1, "high": 5}},
+    },
+    {
+        "fqn": "sklego.neighbors.BayesianKernelDensityClassifier",
+        "name": "Bayesian KDE (clf)",
+        "role": "estimator",
+        "task": "classification",
+        "description": "Kernel-density classifier with a Bayesian bandwidth; strong on small, low-dimensional data.",
+        "params": {"bandwidth": {"type": "real", "low": 0.05, "high": 1.0}},
+    },
     # --- regression estimators ------------------------------------------
     {
         "fqn": "sklearn.linear_model.Ridge",
@@ -288,6 +327,52 @@ EXPERIMENT_COMPONENTS: list[dict[str, object]] = [
             "outlier_threshold": {"type": "real", "low": 2.0, "high": 6.0},
         },
     },
+    {
+        "fqn": "sklego.linear_model.LADRegression",
+        "name": "LAD Regression",
+        "role": "estimator",
+        "task": "regression",
+        "description": "Least-absolute-deviation regression; robust to outliers in the target. Regularised with alpha.",
+        "params": {"alpha": {"type": "real", "low": 0.0, "high": 1.0}},
+    },
+    {
+        "fqn": "sklego.linear_model.QuantileRegression",
+        "name": "Quantile Regression",
+        "role": "estimator",
+        "task": "regression",
+        "description": "Pinball-loss regression at a tunable quantile; predicts a conditional quantile instead of the mean.",
+        "params": {
+            "quantile": {"type": "real", "low": 0.35, "high": 0.65},
+            "alpha": {"type": "real", "low": 0.0, "high": 1.0},
+        },
+    },
+    {
+        "fqn": "sklego.linear_model.ImbalancedLinearRegression",
+        "name": "Imbalanced Linear (reg)",
+        "role": "estimator",
+        "task": "regression",
+        "description": "Asymmetric-loss linear regression: over-prediction is punished by a tunable factor, under-prediction by alpha.",
+        "params": {
+            "overestimation_punishment_factor": {"type": "real", "low": 1.0, "high": 50.0},
+            "alpha": {"type": "real", "low": 0.0, "high": 1.0},
+        },
+    },
+    {
+        "fqn": "sklego.linear_model.DeadZoneRegressor",
+        "name": "Dead-Zone Regression",
+        "role": "estimator",
+        "task": "regression",
+        "description": "Linear regression whose predictions are flattened to zero inside a threshold band; useful for sparse targets.",
+        "params": {"threshold": {"type": "real", "low": 0.0, "high": 1.0}},
+    },
+    {
+        "fqn": "sklego.linear_model.LowessRegression",
+        "name": "LOWESS Regression",
+        "role": "estimator",
+        "task": "regression",
+        "description": "Locally weighted least squares; non-parametric and smooth, but scales poorly with rows.",
+        "params": {"sigma": {"type": "integer", "low": 1, "high": 3}},
+    },
     # --- resamplers (classification only; AML places samplers first) ----
     {
         "fqn": "imblearn.over_sampling.SMOTE",
@@ -316,8 +401,8 @@ EXPERIMENT_COMPONENTS: list[dict[str, object]] = [
         "name": "Random Under-Sampler",
         "role": "sampler",
         "task": "classification",
-        "description": "Drops majority-class samples; cheap way to balance very skewed targets.",
-        "params": {"sampling_strategy": {"type": "real", "low": 0.3, "high": 1.0}},
+        "description": "Drops majority-class samples down to the minority count (imblearn's \"auto\"). An exact target ratio stays in Raw mode: any ratio below the dataset's own imbalance asks the sampler to *generate* majority samples, which it cannot.",
+        "params": {},
     },
     # --- transformers (shared by both problem types) ---------------------
     {
@@ -359,8 +444,8 @@ EXPERIMENT_COMPONENTS: list[dict[str, object]] = [
         "fqn": "sklearn.feature_selection.VarianceThreshold",
         "name": "Variance Threshold",
         "role": "transformer",
-        "description": "Drops near-constant features.",
-        "params": {"threshold": {"type": "real", "low": 0.1, "high": 5.0}},
+        "description": "Drops near-constant features. The threshold is in variance units, so set it for roughly unit-scale features (scale first when the raw magnitudes are huge).",
+        "params": {"threshold": {"type": "real", "low": 0.0, "high": 0.5}},
     },
     {
         "fqn": "SKSurrogate.SensAprx",
@@ -379,7 +464,197 @@ EXPERIMENT_COMPONENTS: list[dict[str, object]] = [
         "description": "SKSurrogate's own Pearson-correlation pruning selector; cheap.",
         "params": {"threshold": {"type": "real", "low": 0.5, "high": 0.95}},
     },
+    # --- feature-engine transformers (optional extra: [feature-engine]) ---
+    # Numerical transforms only. feature-engine applies `variables=None` as "every
+    # numeric column", which is what an unparameterised catalog row can offer; its
+    # categorical encoders are deliberately absent because the API one-hot-encodes
+    # categorical columns before the search space runs (see dev-notes/
+    # component-libraries-plan.md §4.1). Row-dropping transformers
+    # (DropMissingData, OutlierTrimmer) are absent too: sklearn filters y with
+    # nothing, so a shrinking X breaks the fold with a length mismatch.
+    {
+        "fqn": "feature_engine.imputation.mean_median.MeanMedianImputer",
+        "name": "Mean/Median Imputer",
+        "role": "transformer",
+        "description": "Fills missing values with the column mean or median; applies to every numeric feature and is fitted per fold, so no leakage.",
+        "params": {"imputation_method": {"type": "categorical", "items": ["mean", "median"]}},
+    },
+    {
+        "fqn": "feature_engine.imputation.arbitrary_number.ArbitraryNumberImputer",
+        "name": "Arbitrary-Number Imputer",
+        "role": "transformer",
+        "description": "Fills missing values with a fixed number (e.g. -1 or 0) so 'missing' stays a distinct level for trees.",
+        "params": {"arbitrary_number": {"type": "integer", "low": -1, "high": 10}},
+    },
+    {
+        "fqn": "feature_engine.imputation.missing_indicator.AddMissingIndicator",
+        "name": "Missing Indicator",
+        "role": "transformer",
+        "description": "Adds a 0/1 column per feature that contains missing values; a no-op when the data has none.",
+        "params": {},
+    },
+    {
+        "fqn": "feature_engine.outliers.winsorizer.Winsorizer",
+        "name": "Winsorizer (capping)",
+        "role": "transformer",
+        "description": "Caps extreme values at gaussian/IQR/quantile fences instead of dropping rows, so no sample is lost. `fold` stays at feature-engine's own default.",
+        "params": {
+            # feature-engine spells the plural "quantiles"; the singular is
+            # rejected at fit time (scripts/audit_component_catalog.py pins it).
+            "capping_method": {"type": "categorical", "items": ["gaussian", "iqr", "quantiles"]},
+            "tail": {"type": "categorical", "items": ["left", "right", "both"]},
+        },
+    },
+    {
+        "fqn": "feature_engine.discretisation.equal_frequency.EqualFrequencyDiscretiser",
+        "name": "Equal-Frequency Binning",
+        "role": "transformer",
+        "description": "Sorts each feature into q equal-frequency bins and returns integer codes; tree-friendly, scale it for linear models.",
+        "params": {"q": {"type": "integer", "low": 3, "high": 10}},
+    },
+    {
+        "fqn": "feature_engine.discretisation.equal_width.EqualWidthDiscretiser",
+        "name": "Equal-Width Binning",
+        "role": "transformer",
+        "description": "Sorts each feature into equal-width bins and returns integer codes.",
+        "params": {"bins": {"type": "integer", "low": 3, "high": 10}},
+    },
+    {
+        "fqn": "feature_engine.discretisation.geometric_width.GeometricWidthDiscretiser",
+        "name": "Geometric-Width Binning",
+        "role": "transformer",
+        "description": "Geometrically spaced bins, so a long right tail keeps resolution; returns integer codes.",
+        "params": {"bins": {"type": "integer", "low": 3, "high": 10}},
+    },
+    {
+        "fqn": "feature_engine.scaling.mean_normalization.MeanNormalizationScaler",
+        "name": "Mean Normalisation",
+        "role": "transformer",
+        "description": "Scales as (x - mean) / (max - min); keeps the shape of the distribution and is bounded near [-1, 1].",
+        "params": {},
+    },
+    {
+        "fqn": "feature_engine.transformation.yeojohnson.YeoJohnsonTransformer",
+        "name": "Yeo-Johnson Transform",
+        "role": "transformer",
+        "description": "Fits a sign-safe power transform per feature (works with negative and zero values, unlike Box-Cox).",
+        "params": {},
+    },
+    {
+        "fqn": "feature_engine.transformation.log.LogCpTransformer",
+        "name": "Log(1+|x|) Transform",
+        "role": "transformer",
+        "description": "Sign-preserving log of (1 + |x|); safe on columns that cross zero, where a plain LogTransformer raises.",
+        "params": {},
+    },
+    {
+        "fqn": "feature_engine.transformation.arcsinh.ArcSinhTransformer",
+        "name": "ArcSinh Transform",
+        "role": "transformer",
+        "description": "Inverse-hyperbolic-sine transform; log-like for large magnitudes and near-linear around zero.",
+        "params": {},
+    },
+    {
+        "fqn": "feature_engine.selection.drop_constant_features.DropConstantFeatures",
+        "name": "Drop Constant Features",
+        "role": "transformer",
+        "description": "Removes features whose values barely change (tolerance-based); cheap pre-filter before a wider pipeline.",
+        "params": {},
+    },
+    {
+        "fqn": "feature_engine.selection.drop_duplicate_features.DropDuplicateFeatures",
+        "name": "Drop Duplicate Features",
+        "role": "transformer",
+        "description": "Removes features that are exact duplicates of another column.",
+        "params": {},
+    },
+    {
+        "fqn": "feature_engine.selection.drop_correlated_features.DropCorrelatedFeatures",
+        "name": "Drop Correlated Features",
+        "role": "transformer",
+        "description": "Drops one feature from every pair above the correlation threshold; Pearson/Spearman/Kendall.",
+        "params": {
+            "threshold": {"type": "real", "low": 0.7, "high": 0.99},
+            "method": {"type": "categorical", "items": ["pearson", "spearman", "kendall"]},
+        },
+    },
+    {
+        "fqn": "feature_engine.selection.smart_correlation_selection.SmartCorrelatedSelection",
+        "name": "Smart Correlated Selection",
+        "role": "transformer",
+        "description": "From each correlated group keeps the best column by missing-value count, cardinality or variance. The model-based method is excluded because its scorer is task-coupled.",
+        "params": {
+            "threshold": {"type": "real", "low": 0.7, "high": 0.99},
+            "selection_method": {
+                "type": "categorical",
+                "items": ["missing_values", "cardinality", "variance"],
+            },
+        },
+    },
+    # --- scikit-lego transformers (optional extra: [lego]) ---------------
+    {
+        "fqn": "sklego.preprocessing.columncapper.ColumnCapper",
+        "name": "Column Capper",
+        "role": "transformer",
+        "description": "Clips every feature at a fitted quantile range (5-95% by default). `quantile_range` is a tuple, so the default is used rather than searched.",
+        "params": {},
+    },
+    {
+        "fqn": "sklego.preprocessing.monotonicspline.MonotonicSplineTransformer",
+        "name": "Monotonic Spline",
+        "role": "transformer",
+        "description": "Monotone B-spline basis expansion per feature; adds columns, so give the pipeline a selector or a regularised model.",
+        "params": {
+            "n_knots": {"type": "integer", "low": 3, "high": 8},
+            "degree": {"type": "integer", "low": 1, "high": 3},
+        },
+    },
+    {
+        "fqn": "sklego.preprocessing.intervalencoder.IntervalEncoder",
+        "name": "Interval Encoder",
+        "role": "transformer",
+        "description": "Supervised binning: each feature is cut into n_chunks intervals whose levels are fitted against the target. Regression-oriented (y-aware).",
+        "params": {"n_chunks": {"type": "integer", "low": 3, "high": 10}},
+    },
+    {
+        "fqn": "sklego.preprocessing.randomadder.RandomAdder",
+        "name": "Random Adder",
+        "role": "transformer",
+        "description": "Adds Gaussian noise to a copy of the features during fit — regularisation by augmentation. Noise scale is searched.",
+        "params": {"noise": {"type": "real", "low": 0.01, "high": 0.2}},
+    },
+    {
+        "fqn": "sklego.preprocessing.projections.OrthogonalTransformer",
+        "name": "Orthogonal Transform",
+        "role": "transformer",
+        "description": "Decorrelates features by an orthogonal transform fitted on X; preserves distances, unlike PCA.",
+        "params": {},
+    },
 ]
+
+#: FQN root module → the component library a row belongs to. The web UI groups
+#: and filters the library panel by this label, and the Settings page stores the
+#: user's enabled set against it; deriving it here (rather than repeating a
+#: ``library`` key 58 times) keeps the table terse without making the browser
+#: parse class names. Keep in sync with ``EXTRA_FOR_MODULE`` in
+#: :mod:`SKSurrogate.deps` for the optional ones.
+LIBRARY_BY_MODULE: dict[str, str] = {
+    "sklearn": "sklearn",
+    "xgboost": "xgboost",
+    "lightgbm": "lightgbm",
+    "rgf": "rgf",
+    "tabicl": "tabicl",
+    "imblearn": "imblearn",
+    "sklego": "lego",
+    "feature_engine": "feature-engine",
+    "SKSurrogate": "sksurrogate",
+}
+
+
+def library_for(fqn: str) -> str | None:
+    """Return the library id for a row's FQN (``None`` when unmapped)."""
+    return LIBRARY_BY_MODULE.get(str(fqn).split(".")[0])
+
 
 def components_for_task(task: str | None) -> list[dict[str, object]]:
     """Components whose role fits ``task``; transformers always qualify."""
@@ -401,6 +676,10 @@ def annotate_availability(rows: list[dict[str, object]] | None = None) -> list[d
 
     Each returned row is a copy carrying:
 
+    ``library``
+        The component library the row belongs to (``sklearn``, ``xgboost``,
+        ``lego``, ``feature-engine``, …), so the editor can group/filter by
+        library and the Settings page can enable or disable a whole pack.
     ``available``
         ``True`` when the row's top-level module can be imported.
     ``install_extra``
@@ -417,7 +696,14 @@ def annotate_availability(rows: list[dict[str, object]] | None = None) -> list[d
         module = str(row["fqn"]).split(".")[0]
         if module not in cache:
             cache[module] = is_available(module)
-        out.append({**row, "available": cache[module], "install_extra": extra_for(module)})
+        out.append(
+            {
+                **row,
+                "library": library_for(str(row["fqn"])),
+                "available": cache[module],
+                "install_extra": extra_for(module),
+            }
+        )
     return out
 
 
@@ -430,6 +716,8 @@ def validate_catalog() -> list[str]:
         if fqn in seen:
             problems.append(f"duplicate fqn {fqn}")
         seen.add(fqn)
+        if library_for(fqn) is None:
+            problems.append(f"{fqn}: no library mapping for module {fqn.split('.')[0]!r}")
         if not isinstance(row.get("params"), dict):
             problems.append(f"{fqn}: params must be a dict")
             continue
