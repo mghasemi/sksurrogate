@@ -568,6 +568,26 @@ has two sub-tabs:
   library, which render read-only in Visual mode. Switching sub-tabs is lossless
   in both directions.
 
+**Foundation-model components (TabICL).** With the ``[tabicl]`` extra installed,
+the library carries two more estimators: ``tabicl.TabICLClassifier``
+(classification) and ``tabicl.TabICLRegressor`` (regression). Both are
+in-context foundation models — they predict a new table in one forward pass
+rather than fitting parameters — and both are unstarred, so no preset and no
+first-open editor selects them. Treat them as a deliberate choice for
+small-to-medium tables: the vendor's guidance is best from ~300 to 100,000
+training rows and up to 2,000 features, pretrained on 300–48K rows and 2–100
+columns, with quality degrading much below 300 rows and much beyond ~100
+features. The first fit downloads checkpoints from the Hugging Face repo
+``jingang/TabICL``, so it needs network access once (or an explicit
+``model_path``); a CPU fit takes about 12 s at 2,000 rows × 10 features, and the
+CV folds multiply it. Seeded refits are bitwise identical on CPU.
+
+Without the extra the two rows still appear in the library, greyed and marked
+*needs install*, with the exact command — ``pip install "sksurrogate[tabicl]"``
+— and an **Add** button that stays disabled. Install it into the API's
+environment and reload the page; the rows become selectable without restarting
+the process.
+
 .. figure:: images/experiments-visual-searchspace.png
    :alt: Experiments page: visual search space with component library, Random Forest / Extra Trees preset cards, and Top pipelines from a classification run and a regression run
    :width: 100%

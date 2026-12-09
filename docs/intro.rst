@@ -61,6 +61,8 @@ Optional, imported lazily and installed through an extra:
 
     - ``[lightgbm]``, ``[xgboost]``, ``[rgf]``, ``[gbm]``, ``[estimators]`` —
       gradient-boosting backends (``[estimators]`` adds category-encoders too),
+    - ``[tabicl]`` — TabICLv2 foundation models (``tabicl``, pulls ``torch``);
+      standalone, kept out of ``[estimators]`` and ``[all]``,
     - ``[sensitivity]`` — `SALib <https://github.com/SALib/SALib>`_,
     - ``[explain]`` — `ELI5 <https://github.com/TeamHG-Memex/eli5>`_ and skrebate,
     - ``[imbalance]`` — imbalanced-learn, ``[categorical]`` — category-encoders,
@@ -72,6 +74,14 @@ A missing optional package raises an error naming the extra, for example::
 
     SKSurrogate needs the optional package 'xgboost' for the XGBoost estimator, but it is not installed.
     Install it with: pip install "sksurrogate[xgboost]"
+
+``[tabicl]`` is a deliberate opt-in on top of size: its foundation-model rows are
+best from ~300 to 100,000 training rows and up to 2,000 features, can degrade
+much below 300 rows or much beyond ~100 features, and need one network fetch of
+the ``jingang/TabICL`` checkpoints at first fit. TabPFN-2.5+/3.x and Google
+TabFM are not extras at all — their default weights are non-commercial
+(TabPFN's ``V3_5`` is gated behind browser license acceptance), so they stay
+user-installed and unlisted.
 
 Download
 =============================

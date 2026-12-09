@@ -1,0 +1,48 @@
+0.9.0 — unreleased
+==================
+
+An opt-in release: the Experiments page gains two tabular foundation-model
+estimators, and the install surface gains one standalone extra for them. Nothing
+in the default install, in ``[estimators]`` or in ``[all]`` changes.
+
+Foundation-model estimators
+~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+* **Added:** the ``sksurrogate[tabicl]`` extra installs ``tabicl>=2.2.1``
+  (BSD-3-Clause, Soda team at Inria). It is a *standalone* extra: ``tabicl``
+  pulls ``torch>=2.5``, so it is deliberately absent from ``[estimators]`` and
+  from ``[all]`` — the CI and Docker tiers stay torch-free. Install it per
+  environment with ``pip install "sksurrogate[tabicl]"``.
+* **Added:** two rows in the Experiments component library —
+  ``tabicl.TabICLClassifier`` (classification) and ``tabicl.TabICLRegressor``
+  (regression), both ``preselected=False``. Both are in-context foundation
+  models, so a "fit" is a forward pass over the training table rather than
+  parameter fitting. Until the extra is installed they still appear, greyed with
+  a *needs install* badge, the exact install command and a disabled **Add**
+  button; installing it makes them selectable without restarting the API.
+* **Documented caps:** best from roughly 300 to 100,000 training samples and up
+  to 2,000 features; the checkpoints were pretrained on 300–48K samples and
+  2–100 columns, and quality can degrade much below 300 rows and much beyond
+  ~100 features. The first fit downloads the checkpoints from the Hugging Face
+  repo ``jingang/TabICL`` — network access is needed once, unless an explicit
+  ``model_path`` is given.
+* **Measured:** a CPU fit takes about 12 s at n=2,000, d=10, and 19.6 s at
+  n=5,000 with ``cv=2``. Seeded refits are bitwise identical on CPU; a different
+  seed changes the predictions.
+
+Not bundled
+~~~~~~~~~~~
+
+* TabPFN-2.5+/3.x (PyPI ``tabpfn``) and Google TabFM
+  (``tabfm-non-commercial-v1.0``) release their default weights under
+  non-commercial terms: TabPFN's ``V3_5`` checkpoints sit behind browser license
+  acceptance, with commercial use routed to Prior Labs sales. Neither gets an
+  extra or a catalog row, so both stay user-installed: install and license them
+  yourself if their terms suit you.
+
+Upgrading
+~~~~~~~~~
+
+No API change and no change to any existing extra. An ``[estimators]`` or
+``[all]`` install stays torch-free and gains no new packages; only environments
+that add ``[tabicl]`` pull ``torch`` and the TabICL rows.
