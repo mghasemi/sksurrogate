@@ -16,6 +16,11 @@ services:
       - .:/app        # live source + var/ data; node_modules re-linked by entrypoint
     environment:
       SKSURROGATE_API_HOME: /app/var/sksurrogate-api
+      # Stop must be able to terminate a fit stuck inside a C extension. The
+      # deployed modes already default to this (api/config.py); spelling it out
+      # here keeps the dev container's behaviour explicit and reviewable.
+      SKSURROGATE_JOB_ISOLATION: ${SKSURROGATE_JOB_ISOLATION:-process}
+      SKSURROGATE_JOB_CANCEL_GRACE_S: ${SKSURROGATE_JOB_CANCEL_GRACE_S:-2}
 
   sksurrogate:
     profiles: ["prod"]

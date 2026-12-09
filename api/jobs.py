@@ -417,6 +417,7 @@ class JobManager:
                         deadline_s=record.get("deadline_s"),
                         stop_mode=lambda: control_obj.mode,
                         stop_grace_s=settings.job_stop_grace_seconds,
+                        cancel_grace_s=settings.job_cancel_grace_seconds,
                     )
                     # The child wrote its own log lines to the same JSONL file;
                     # drop this process's cache so they become visible.

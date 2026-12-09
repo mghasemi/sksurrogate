@@ -31,11 +31,32 @@ from __future__ import annotations
 
 import json
 import os
+import signal
 import sys
 import threading
 import traceback
 from datetime import datetime, timezone
 from pathlib import Path
+
+
+def _die_with_parent():
+    """Ask Linux to SIGKILL this runner if the API process that spawned it dies.
+
+    ``run_isolated`` already kills the child in a ``finally`` block, but a hard
+    API crash (SIGKILL, OOM) bypasses Python cleanup. Without this, the child —
+    and the loky workers it starts — would keep consuming CPU after the parent
+    that owns its stop flag is gone. No-op off Linux.
+    """
+    if not sys.platform.startswith("linux"):
+        return
+    try:
+        import ctypes
+
+        PR_SET_PDEATHSIG = 1
+        libc = ctypes.CDLL(None, use_errno=True)
+        libc.prctl(PR_SET_PDEATHSIG, signal.SIGKILL)
+    except Exception:  # pragma: no cover - best-effort hardening
+        pass
 
 
 def _now():
@@ -82,6 +103,7 @@ def run(payload_path):
     Returns the process exit code: ``0`` when a verdict was written (completed,
     stopped, or failed), ``2`` when the runner crashed before it could.
     """
+    _die_with_parent()
     payload = _read_json(payload_path)
     if not isinstance(payload, dict):
         print("job runner: unreadable payload at %r" % (payload_path,), file=sys.stderr)

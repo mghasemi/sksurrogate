@@ -42,6 +42,10 @@ POLL_SECONDS = 0.25
 #: How long a child gets to stop at a checkpoint before it is killed.
 DEFAULT_STOP_GRACE_SECONDS = 20.0
 
+#: How long a *cancel* gets before its process group is killed. A cancel keeps
+#: no checkpoint, so the long pause grace would only delay the user.
+DEFAULT_CANCEL_GRACE_SECONDS = 2.0
+
 
 def _now():
     return datetime.now(timezone.utc).isoformat()
@@ -105,6 +109,29 @@ def _kill_group(process):
         pass
 
 
+def _terminate_group(process, sigterm_grace_s=1.0):
+    """Ask the child's process group to exit, then SIGKILL it if it refuses.
+
+    SIGTERM is what lets a child that is between evaluations flush its own log
+    and exit; a child that is inside a C extension ignores it and is killed after
+    ``sigterm_grace_s``. Both signals target the whole group, so the loky workers
+    a fit created are reaped too.
+    """
+    try:
+        os.killpg(os.getpgid(process.pid), signal.SIGTERM)
+    except (ProcessLookupError, PermissionError):
+        try:
+            process.terminate()
+        except (ProcessLookupError, OSError):
+            pass
+    try:
+        process.wait(timeout=max(float(sigterm_grace_s), 0.0))
+        return
+    except subprocess.TimeoutExpired:
+        pass
+    _kill_group(process)
+
+
 def run_isolated(
     job,
     fn,
@@ -115,15 +142,19 @@ def run_isolated(
     deadline_s=None,
     stop_mode=None,
     stop_grace_s=None,
+    cancel_grace_s=None,
     poll_seconds=POLL_SECONDS,
 ):
     """Run ``fn`` in a child process; return the verdict as a plain dict.
 
     ``stop_mode`` is polled for a user pause/cancel (the mode name, or ``None``).
     ``deadline_s`` is a wall-clock budget in seconds; ``None`` means "no limit".
-    The returned dict always has ``status``; ``completed`` carries ``result``,
-    a failure carries ``error``/``traceback``, and both ``stopped`` and
-    ``timed_out`` explain themselves under ``stop``/``deadline``.
+    A ``pause`` gets ``stop_grace_s`` to reach a checkpoint; a ``cancel`` gets
+    ``cancel_grace_s`` (default 2 s) because it abandons the run. After that
+    grace the child's whole process group is terminated. The returned dict always
+    has ``status``; ``completed`` carries ``result``, a failure carries
+    ``error``/``traceback``, and both ``stopped`` and ``timed_out`` explain
+    themselves under ``stop``/``deadline``.
     """
     scratch = paths(jobs_dir, job["job_id"])
     scratch["payload"].parent.mkdir(parents=True, exist_ok=True)
@@ -131,6 +162,11 @@ def run_isolated(
         DEFAULT_STOP_GRACE_SECONDS
         if stop_grace_s is None
         else float(stop_grace_s)
+    )
+    cancel_grace = (
+        DEFAULT_CANCEL_GRACE_SECONDS
+        if cancel_grace_s is None
+        else float(cancel_grace_s)
     )
     verdict = {
         "status": "failed",
@@ -187,6 +223,7 @@ def run_isolated(
     deadline_limit = None if deadline_s is None else float(deadline_s)
     kill_at = None
     kill_mode = None
+    kill_grace = grace
     try:
         while True:
             exit_code = process.poll()
@@ -197,7 +234,8 @@ def run_isolated(
             if mode and not stop_written:
                 _write_json(scratch["stop"], {"mode": mode, "requested_at": _now()})
                 stop_written = True
-                kill_at = now + grace
+                kill_grace = cancel_grace if mode == "cancel" else grace
+                kill_at = now + kill_grace
                 kill_mode = mode
             if deadline_at is not None and now >= deadline_at and verdict["deadline"] is None:
                 # First ask for a clean stop at the next checkpoint (the search
@@ -211,10 +249,11 @@ def run_isolated(
                     _write_json(scratch["stop"], {"mode": "pause", "requested_at": _now()})
                     stop_written = True
                     kill_mode = "pause"
+                kill_grace = grace
                 kill_at = now + grace
             if kill_at is not None and now >= kill_at:
                 verdict["killed"] = True
-                _kill_group(process)
+                _terminate_group(process)
                 break
             time.sleep(poll_seconds)
     finally:
@@ -247,11 +286,17 @@ def run_isolated(
     elif verdict["killed"] and kill_mode:
         # A user stop that the child ignored long enough to be killed. The
         # checkpoint state is whatever the last completed evaluation wrote.
+        if kill_mode == "cancel":
+            reason = "Job did not stop within %.0f s and was terminated." % kill_grace
+        else:
+            reason = (
+                "Job did not reach a checkpoint within %.0f s and was terminated."
+                % kill_grace
+            )
         verdict.update(
             status="stopped",
             stop={"mode": kill_mode, "requested_at": _now()},
-            error="Job did not reach a checkpoint within %.0f s and was terminated."
-            % grace,
+            error=reason,
         )
     else:
         verdict.update(
