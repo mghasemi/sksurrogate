@@ -320,7 +320,7 @@ component whose backend is absent raises an error that names the extra::
      - dask[distributed]
      - the distributed execution backend
    * - ``[all]``
-     - every extra above
+     - every extra above except ``[tabicl]``
      - CI, Docker, "just make everything work" (~938 MB)
    * - ``[mcp]``
      - httpx, the MCP Python SDK

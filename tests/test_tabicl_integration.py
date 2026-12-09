@@ -42,10 +42,10 @@ def _aml(**kwargs):
 
     ``n=320`` rather than a realistic 2K keeps each test bounded: Phase 0
     measured ~12 s for one TabICL fit at n=2K on CPU, and these two tests must
-    stay inside a normal unit-test budget. The parameter config is empty because
-    the catalog row exposes no tunables, so ``AML`` scores the single pipeline
-    with plain cross-validation and refits it — no surrogate search is involved
-    and ``max_evals``/``min_random_evals`` are inert caps.
+    stay inside a normal unit-test budget. The parameter config is empty by
+    choice: ``AML`` then scores the single pipeline with plain
+    cross-validation and refits it — no surrogate search is involved, so
+    ``max_evals``/``min_random_evals`` are inert caps.
     """
     return AML(length=1, verbose=0, max_evals=2, min_random_evals=1, n_jobs=1, cv=2,
                random_state=0, **kwargs)

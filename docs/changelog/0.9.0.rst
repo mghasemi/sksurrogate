@@ -18,8 +18,9 @@ Foundation-model estimators
   (regression), both ``preselected=False``. Both are in-context foundation
   models, so a "fit" is a forward pass over the training table rather than
   parameter fitting. Until the extra is installed they still appear, greyed with
-  a *needs install* badge, the exact install command and a disabled **Add**
-  button; installing it makes them selectable without restarting the API.
+  a *needs install* badge, the exact install command and an **Unavailable**
+  state (the button is disabled); installing it makes them selectable without
+  restarting the API.
 * **Documented caps:** best from roughly 300 to 100,000 training samples and up
   to 2,000 features; the checkpoints were pretrained on 300–48K samples and
   2–100 columns, and quality can degrade much below 300 rows and much beyond
