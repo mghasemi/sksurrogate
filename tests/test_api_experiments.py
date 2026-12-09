@@ -645,10 +645,14 @@ def test_catalog_has_tabicl_rows():
         assert row["preselected"] is False
         assert "n_estimators" in row["params"]
         assert "feat_shuffle_method" in row["params"]
-        # The description carries the shipped caps (300-100K rows, <=2K features)
-        # so a user can tell before a first fit that tiny data is out of scope.
+        # The description carries the shipped caps (300-100K rows, <=2K features,
+        # pretrained 300-48K rows / 2-100 cols) so a user can tell before a first
+        # fit that tiny data or very wide tables are out of the pretrained regime.
         assert "TabICLv2" in row["description"]
-        assert "300" in row["description"]
+        assert "300-100K" in row["description"]
+        assert "2K" in row["description"]
+        assert "300-48K" in row["description"]
+        assert "2-100" in row["description"]
         assert "[tabicl]" in row["description"]
 
     # The classifier adds the two class-probability axes; the regressor does not.
@@ -656,7 +660,9 @@ def test_catalog_has_tabicl_rows():
     assert clf["params"]["class_shuffle_method"]["items"] == ["none", "shift", "random", "latin"]
     assert "softmax_temperature" not in reg["params"]
     assert "class_shuffle_method" not in reg["params"]
-    # Boolean / device / model_path knobs stay out of the search space (Raw mode).
+    # boolean / device / path knobs stay out of the search space (Raw mode).
+    # batch_size (int|None) is convertible but is a memory knob, not a tuning
+    # axis, so the curated rows keep it out too.
     for row in (clf, reg):
         assert not ({"batch_size", "device", "model_path", "use_amp", "kv_cache"} & set(row["params"]))
 
@@ -680,9 +686,7 @@ def test_tabicl_rows_unavailable_without_extra(monkeypatch):
 def test_catalog_validates_with_tabicl():
     from api.experiment_catalog import validate_catalog
 
-    problems = validate_catalog()
-    assert problems == []
-    assert not [problem for problem in problems if "tabicl" in problem]
+    assert validate_catalog() == []
 
 
 def test_gradient_boosting_in_catalog(client):

@@ -75,6 +75,76 @@ def test_every_mapped_extra_exists_in_metadata():
     assert set(EXTRA_FOR_MODULE.values()) <= declared
 
 
+def _setup_list(node, assigned):
+    """Evaluate a ``setup.py`` list expression to its package set (best effort)."""
+    import ast
+
+    if isinstance(node, ast.List):
+        return {elt.value for elt in node.elts if isinstance(elt, ast.Constant) and isinstance(elt.value, str)}
+    if isinstance(node, ast.Tuple):
+        out: set[str] = set()
+        for elt in node.elts:
+            out |= _setup_list(elt, assigned)
+        return out
+    if isinstance(node, ast.Name):
+        if node.id in assigned:
+            return assigned[node.id]
+        raise ValueError(node.id)
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+        return _setup_list(node.left, assigned) | _setup_list(node.right, assigned)
+    if (
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id == "list"
+        and len(node.args) == 1
+    ):
+        return _setup_list(node.args[0], assigned)
+    raise ValueError(ast.dump(node))
+
+
+def test_all_hint_is_limited_to_extras_the_all_tier_installs():
+    """``sksurrogate[all]`` must never be offered for an extra the tier omits.
+
+    The all-tier deliberately leaves out the heavy torch extras (automl,
+    tabicl) and the developer extras, so the missing-dependency message may
+    advertise it only where it is an actual remedy. Parsed from ``setup.py``
+    so the two cannot drift apart silently.
+    """
+    import ast
+    import pathlib
+
+    from SKSurrogate.deps import _EXTRAS_IN_ALL
+
+    setup_py = pathlib.Path(__file__).resolve().parents[1] / "setup.py"
+    tree = ast.parse(setup_py.read_text(encoding="utf-8"))
+
+    assigned: dict[str, set[str]] = {}
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
+            try:
+                assigned[node.targets[0].id] = _setup_list(node.value, assigned)
+            except ValueError:
+                continue
+
+    extras: dict[str, set[str]] = {}
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        for kw in node.keywords:
+            if kw.arg == "extras_require" and isinstance(kw.value, ast.Dict):
+                for key, value in zip(kw.value.keys, kw.value.values):
+                    if isinstance(key, ast.Constant) and isinstance(key.value, str):
+                        extras[key.value] = _setup_list(value, assigned)
+
+    all_packages = extras["all"]
+    covered = {
+        name
+        for name, packages in extras.items()
+        if name != "all" and packages and packages <= all_packages
+    }
+    assert covered == set(_EXTRAS_IN_ALL)
+
+
 def test_is_available_true_for_core_module():
     assert is_available("sklearn") is True
     assert is_available("numpy") is True
