@@ -341,6 +341,8 @@ Verified (UTC):
 - `pytest tests/test_component_packs.py tests/test_mixed_type_experiments.py
   tests/test_api_experiments.py tests/test_component_catalog_audit.py
   tests/test_layer_boundaries.py tests/test_repo_layout.py -q` → **76 passed**.
+- Full gate: `pytest tests -q` → **1639 passed, 2 skipped, 32 subtests passed**
+  (554.85 s).
 - Catalog audit: all ten new rows pass under the raw-frame probe; catalog
   **58 → 68 rows**, `frame_native` on exactly the ten encoder/imputer rows.
 - `npm run build` (`tsc -b && vite build`) passes; an executable Node check of
