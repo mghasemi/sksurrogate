@@ -874,15 +874,28 @@ twelve members, weight optimization against stacking or together with typed
 weights, calibration on a regression task — is reported in the page and no job is
 started.
 
-.. figure:: images/ui-ensembles.png
-   :alt: Ensembles page with the member picker, the combination controls, the Refinements card, the stored ensembles with their nested score, and the member-versus-ensemble comparison with weights and per-member calibration
+.. figure:: images/ui-ensembles-form.png
+   :alt: The Combination card with method, scoring, name and the method's own parameters, a Fit ensemble button with Register as candidate beside it, and the Refinements card holding three separate blocks — calibrate each member, optimize member weights, honest nested estimate — each with its settings below its toggle
    :width: 100%
 
-   The Refinements card, the stored ensemble (with its honest nested score and its
-   ``calibrated``/``weighted`` badges) and the comparison it opens: each member's
-   out-of-fold score next to the ensemble's own, the fitted weight vector with the
-   member it dropped, and the Brier/log-loss pair that shows what calibration did
-   to each member's probabilities.
+   **Combination** carries the method's own parameters (voting weights and a
+   hard/soft vote here) and submits with **Fit ensemble**; **Register as
+   candidate** describes the run being submitted, so it sits with the button
+   rather than among the form fields. Each stage in **Refinements** is one block:
+   the toggle, and the settings it governs. A ticked stage enables them; an
+   unticked one keeps them visible but disabled.
+
+.. figure:: images/ui-ensembles-scores.png
+   :alt: The Ensembles table with per-row CV score, honest nested score and refinement badges, above the member-versus-ensemble comparison that Details opens: each member's out-of-fold score and fitted weight next to the ensemble's own, the per-fold weight vectors, and the nested-estimate sentence
+   :width: 100%
+
+   The stored combinations with their out-of-fold CV score, their honest nested
+   score (a dash means it was not requested) and the ``calibrated``/``weighted``
+   badges; then the comparison **Details** opens — each member's out-of-fold score
+   next to the ensemble's own, the fitted weight vector (a member the search
+   dropped would show a zero), the weight vector per outer fold, and the
+   nested-estimate sentence that prices the weight search against the in-fold
+   number.
 
 Evaluate a combination exactly like any other model: select its version on the
 **Evaluation** page for learning curves and classification diagnostics, or run
