@@ -596,6 +596,7 @@ def test_components_endpoint_shape(client):
             "available",
             "install_extra",
             "frame_native",
+            "requires_scaling",
         }
         assert row["role"] in ("estimator", "transformer", "sampler")
         # Every row names its pack so the editor can group/filter by library and
@@ -619,6 +620,22 @@ def test_catalog_row_total_is_pinned(client):
     """
     rows = client.get("/api/experiments/components").json()["components"]
     assert len(rows) == 68
+
+
+def test_scale_sensitive_estimators_are_flagged(client):
+    """The visual editor's "add a scaler" warning is driven by this flag.
+
+    SVC on raw features is the concrete failure: ``gamma="scale"`` sees a
+    variance dominated by ``Balance``/``EstimatedSalary`` and libsvm can run for
+    hours. The flag makes the missing scaler visible before submission.
+    """
+    rows = {
+        row["fqn"]: row
+        for row in client.get("/api/experiments/components").json()["components"]
+    }
+    assert rows["sklearn.svm.SVC"]["requires_scaling"] is True
+    assert rows["sklearn.svm.SVR"]["requires_scaling"] is True
+    assert "sklearn.preprocessing.StandardScaler" in rows
 
 
 def test_components_endpoint_reports_backend_availability(client, monkeypatch):

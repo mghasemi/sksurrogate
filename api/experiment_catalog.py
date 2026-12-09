@@ -63,7 +63,8 @@ EXPERIMENT_COMPONENTS: list[dict[str, object]] = [
         "name": "Support Vector Classifier",
         "role": "estimator",
         "task": "classification",
-        "description": "Kernel classifier; effective on small-to-medium data.",
+        "description": "Kernel classifier; O(n^2) training and very sensitive to feature scale. Presets scale automatically; a custom search space must add StandardScaler before it.",
+        "requires_scaling": True,
         "params": {
             "C": {"type": "real", "low": 0.01, "high": 10},
             "kernel": {"type": "categorical", "items": ["rbf", "linear"]},
@@ -224,7 +225,8 @@ EXPERIMENT_COMPONENTS: list[dict[str, object]] = [
         "name": "Support Vector Regressor",
         "role": "estimator",
         "task": "regression",
-        "description": "Kernel regressor; effective on small-to-medium data.",
+        "description": "Kernel regressor; O(n^2) training and very sensitive to feature scale. Presets scale automatically; a custom search space must add StandardScaler before it.",
+        "requires_scaling": True,
         "params": {
             "C": {"type": "real", "low": 0.01, "high": 10},
             "kernel": {"type": "categorical", "items": ["rbf", "linear"]},
@@ -415,7 +417,7 @@ EXPERIMENT_COMPONENTS: list[dict[str, object]] = [
         "fqn": "sklearn.preprocessing.StandardScaler",
         "name": "Standard Scaler",
         "role": "transformer",
-        "description": "Zero-mean, unit-variance scaling. No searchable parameters; the engine already scales numerics per fold for presets.",
+        "description": "Zero-mean, unit-variance scaling. No searchable parameters. Presets scale numerics per fold automatically; a custom search space must add this before a scale-sensitive estimator (SVC, SVR).",
         "params": {},
     },
     {

@@ -3225,6 +3225,8 @@ export interface CatalogComponent {
   available?: boolean;
   /** The `pip install "sksurrogate[…]"` extra that provides the row, if any. */
   install_extra?: string | null;
+  /** True for estimators whose distance/kernel is meaningless on raw scales. */
+  requires_scaling?: boolean;
 }
 
 export interface ComponentsResponse {

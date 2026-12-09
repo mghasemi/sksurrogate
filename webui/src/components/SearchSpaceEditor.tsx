@@ -28,8 +28,21 @@ const ROLE_LABEL: Record<CardModel["role"], string> = {
   sampler: "resampler",
 };
 
+/** Preprocessing steps that make a scale-sensitive estimator safe to fit. */
+const SCALER_FQNS = new Set([
+  "sklearn.preprocessing.StandardScaler",
+  "sklearn.preprocessing.MinMaxScaler",
+  "sklearn.preprocessing.RobustScaler",
+  "sklearn.preprocessing.MaxAbsScaler",
+  "sklearn.preprocessing.QuantileTransformer",
+  "sklearn.preprocessing.PowerTransformer",
+]);
+
 export default function SearchSpaceEditor(props: SearchSpaceEditorProps) {
   const { model, catalog, activeTask, onChange } = props;
+  const catalogRow = (fqn: string) => catalog?.find((row) => row.fqn === fqn);
+  const hasScalerBefore = (index: number) =>
+    model.cards.slice(0, index).some((card) => SCALER_FQNS.has(card.fqn));
   const [libFilter, setLibFilter] = useState("");
   const [library, setLibrary] = useState("all");
   // Settings → Component libraries hides a pack from this panel only; a card
@@ -226,6 +239,14 @@ export default function SearchSpaceEditor(props: SearchSpaceEditorProps) {
                 ✕
               </button>
             </div>
+
+            {catalogRow(card.fqn)?.requires_scaling && !hasScalerBefore(i) && (
+              <div className="warn-note" style={{ marginTop: 8 }}>
+                Scale-sensitive estimator: add <b>StandardScaler</b> before it. Presets
+                scale numerics automatically; a custom search space does not, and an
+                unscaled SVC can run for hours.
+              </div>
+            )}
 
             {card.known ? (
               Object.entries(card.params).map(([pname, pm]) => (
