@@ -73,17 +73,17 @@ AML(preset="classification").fit(X, y)</code></pre>
 
         <h2>Where to go next</h2>
         <ul>
-          <li><a href="https://sksurrogate.readthedocs.io/en/latest/notebooks.html" target="_blank" rel="noopener">End-to-end example notebooks ↗</a>
+          <li><a href="https://sksurrogate.readthedocs.io/en/stable/notebooks.html" target="_blank" rel="noopener">End-to-end example notebooks ↗</a>
             — three executable walkthroughs (classification, regression, time series), each taking one task from a raw frame to a shipped, evaluated model; run them in Jupyter from a checkout or in the <code>sksurrogate-lab</code> image.</li>
-          <li><a href="https://sksurrogate.readthedocs.io/en/latest/surrogate.html" target="_blank" rel="noopener">Surrogate search guide ↗</a>
+          <li><a href="https://sksurrogate.readthedocs.io/en/stable/surrogate.html" target="_blank" rel="noopener">Surrogate search guide ↗</a>
             — strategies, acquisition, and how the response surface is fitted.</li>
-          <li><a href="https://sksurrogate.readthedocs.io/en/latest/dataproc.html" target="_blank" rel="noopener">Preprocessing guide ↗</a>
+          <li><a href="https://sksurrogate.readthedocs.io/en/stable/dataproc.html" target="_blank" rel="noopener">Preprocessing guide ↗</a>
             — how presets build fold-local preprocessing.</li>
-          <li><a href="https://sksurrogate.readthedocs.io/en/latest/controlplane.html" target="_blank" rel="noopener">Control plane ↗</a>
+          <li><a href="https://sksurrogate.readthedocs.io/en/stable/controlplane.html" target="_blank" rel="noopener">Control plane ↗</a>
             — the API, the UI and the compose profile on port 8013.</li>
-          <li><a href="https://sksurrogate.readthedocs.io/en/latest/model-comparison.html" target="_blank" rel="noopener">Paired model comparison ↗</a>
+          <li><a href="https://sksurrogate.readthedocs.io/en/stable/model-comparison.html" target="_blank" rel="noopener">Paired model comparison ↗</a>
             — refit 2–8 stored bundles on one shared fold list; bootstrap intervals, Holm-adjusted Wilcoxon tests and calibration, labelled exploratory.</li>
-          <li><a href="https://sksurrogate.readthedocs.io/en/latest/mcp-server.html" target="_blank" rel="noopener">MCP server for agents ↗</a>
+          <li><a href="https://sksurrogate.readthedocs.io/en/stable/mcp-server.html" target="_blank" rel="noopener">MCP server for agents ↗</a>
             — pip install sksurrogate[mcp]; an AI coding agent drives the same control plane (register, launch, wait, analyse, promote) with per-user key auth and a full audit trail.</li>
           <li><a href="%s">Benchmarks</a> — what the search claims, and where it does not win.</li>
           <li><a href="%s">Concepts</a> — what surrogate-based optimization is, and when it pays.</li>
@@ -391,7 +391,7 @@ def contact(rel):
         </ul>
 
         <h2>Usage questions</h2>
-        <p>The <a href="https://sksurrogate.readthedocs.io/en/latest/intro.html" target="_blank" rel="noopener">documentation</a>
+        <p>The <a href="https://sksurrogate.readthedocs.io/en/stable/intro.html" target="_blank" rel="noopener">documentation</a>
           answers most installation, API and control-plane questions, and the
           <a href="%s">benchmark post</a> explains what the package does and does not claim. If
           something is genuinely unclear after that, open an issue with the <code>question</code>
@@ -480,7 +480,7 @@ def concept_surrogate(rel):
           evaluate <code>f</code> at that proposal. Repeat until the budget is exhausted, then return the best
           evaluated pair. The package's own description of this loop, including the
           <code>MinEvals</code> random-evaluation phase before the surrogate engages, is in the
-          <a href="https://sksurrogate.readthedocs.io/en/latest/surrogate.html" target="_blank" rel="noopener">surrogate search guide</a>.</p>
+          <a href="https://sksurrogate.readthedocs.io/en/stable/surrogate.html" target="_blank" rel="noopener">surrogate search guide</a>.</p>
         <p>Three design choices carry most of the behaviour: how the initial and subsequent points
           are sampled, which model is fitted, and how the model is minimised. SKSurrogate ships
           three samplers — a random point in the feasible set, a cube around the last point (with
@@ -648,9 +648,9 @@ diag["empirical_coverage"], diag["mean_interval_width"]   # 0.8415, 170.37</pre>
             interval on a bad model is still narrow.</li>
         </ul>
         <p>The API reference and the full caveats are in the
-          <a href="https://sksurrogate.readthedocs.io/en/latest/mltrace.html" target="_blank" rel="noopener">tracking and evaluation guide</a>;
+          <a href="https://sksurrogate.readthedocs.io/en/stable/mltrace.html" target="_blank" rel="noopener">tracking and evaluation guide</a>;
           the deployed model bundle and its interval diagnostics are described in the
-          <a href="https://sksurrogate.readthedocs.io/en/latest/controlplane.html" target="_blank" rel="noopener">control-plane guide</a>.
+          <a href="https://sksurrogate.readthedocs.io/en/stable/controlplane.html" target="_blank" rel="noopener">control-plane guide</a>.
           The measurement half of the workflow — what a single split can and cannot tell you — is on
           <a href="@OTHER@">nested cross-validation</a>.</p>
       </div>'''
@@ -771,7 +771,7 @@ result["mean_outer_score"], result["confidence_interval"]   # 0.3891, [0.3785, 0
           It says nothing about a shifted deployment population, and it does not produce prediction
           intervals — that is <a href="@OTHER@">split conformal</a>. Reporting one number from one split
           is still the most common way to overstate a result; the API reference is in the
-          <a href="https://sksurrogate.readthedocs.io/en/latest/mltrace.html" target="_blank" rel="noopener">tracking and evaluation guide</a>,
+          <a href="https://sksurrogate.readthedocs.io/en/stable/mltrace.html" target="_blank" rel="noopener">tracking and evaluation guide</a>,
           and the same protocol underlies the
           <a href="@BENCH@">honest benchmark</a>.</p>
       </div>'''
@@ -1056,7 +1056,7 @@ def videos(rel):
           <li><a href="%s">Quickstart</a> — install, run a search, switch to automatic pipeline design.</li>
           <li><a href="%s">Concepts</a> — surrogate-based optimization, conformal intervals and
             nested cross-validation in the terms the docs use.</li>
-          <li><a href="https://sksurrogate.readthedocs.io/en/latest/surrogate.html" target="_blank" rel="noopener">Surrogate search guide ↗</a>
+          <li><a href="https://sksurrogate.readthedocs.io/en/stable/surrogate.html" target="_blank" rel="noopener">Surrogate search guide ↗</a>
             — strategies, acquisition and how the surface is fitted.</li>
           <li><a href="%s" target="_blank" rel="noopener">The channel ↗</a> — new walkthroughs and
             short clips.</li>
@@ -1105,11 +1105,11 @@ def vs_optuna(rel):
           <thead><tr><th>Claim</th><th>Artifact</th></tr></thead>
           <tbody>
             <tr><td><b>A stable plateau, not a brittle peak.</b> The surrogate response surface makes the neighborhood of the optimum inspectable — broad plateaus and needle-like peaks are visible at a glance before you commit a run.</td><td><a href="%s">figure</a></td></tr>
-            <tr><td><b>Statistical evaluation, not a single score.</b> Repeated nested cross-validation, paired comparison protocol checks, and split-conformal intervals with coverage diagnostics.</td><td><a href="https://sksurrogate.readthedocs.io/en/latest/controlplane.html" target="_blank" rel="noopener">docs ↗</a></td></tr>
-            <tr><td><b>A research workspace with receipts.</b> Projects, hypotheses with a status lifecycle, evidence records that snapshot artifacts — plus LHS + GP-LCB experiment design for expensive physical experiments.</td><td><a href="https://sksurrogate.readthedocs.io/en/latest/mltrace.html" target="_blank" rel="noopener">docs ↗</a></td></tr>
+            <tr><td><b>Statistical evaluation, not a single score.</b> Repeated nested cross-validation, paired comparison protocol checks, and split-conformal intervals with coverage diagnostics.</td><td><a href="https://sksurrogate.readthedocs.io/en/stable/controlplane.html" target="_blank" rel="noopener">docs ↗</a></td></tr>
+            <tr><td><b>A research workspace with receipts.</b> Projects, hypotheses with a status lifecycle, evidence records that snapshot artifacts — plus LHS + GP-LCB experiment design for expensive physical experiments.</td><td><a href="https://sksurrogate.readthedocs.io/en/stable/mltrace.html" target="_blank" rel="noopener">docs ↗</a></td></tr>
             <tr><td><b>Surrogate hybrid search, honestly benchmarked.</b> Equal-budget comparison against TPE, random and no-surrogate arms — published with the raw data DOI and a plain statement of where the surrogate loses.</td><td><a href="%s">benchmarks</a></td></tr>
             <tr><td><b>A drop-in, not a rewrite.</b> SurrogateRandomCV is a BaseSearchCV subclass — the same call shape as RandomizedSearchCV, so adopting it changes one import, not your codebase.</td><td><a href="https://github.com/mghasemi/sksurrogate/blob/master/readme.rst" target="_blank" rel="noopener">readme ↗</a></td></tr>
-            <tr><td><b>Yours to run.</b> One compose profile on a single port (8013), optional API key, MIT licence — no external service in the loop.</td><td><a href="https://sksurrogate.readthedocs.io/en/latest/controlplane.html" target="_blank" rel="noopener">docs ↗</a></td></tr>
+            <tr><td><b>Yours to run.</b> One compose profile on a single port (8013), optional API key, MIT licence — no external service in the loop.</td><td><a href="https://sksurrogate.readthedocs.io/en/stable/controlplane.html" target="_blank" rel="noopener">docs ↗</a></td></tr>
           </tbody>
         </table>
         <h2>Head-to-head</h2>

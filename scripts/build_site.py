@@ -31,7 +31,7 @@ NAV = [
     ("/faq/", "FAQ", False),
     ("/cite/", "Cite", False),
     ("/about/", "About", False),
-    ("https://sksurrogate.readthedocs.io/en/latest/intro.html", "Docs \u2197", True),
+    ("https://sksurrogate.readthedocs.io/en/stable/intro.html", "Docs \u2197", True),
     ("https://github.com/mghasemi/sksurrogate", "GitHub \u2197", True),
 ]
 
@@ -39,7 +39,7 @@ FOOTER = [
     ("Project", [
         ("https://github.com/mghasemi/sksurrogate", "GitHub \u2197", True),
         ("https://pypi.org/project/sksurrogate/", "PyPI \u2197", True),
-        ("https://sksurrogate.readthedocs.io/en/latest/", "Documentation \u2197", True),
+        ("https://sksurrogate.readthedocs.io/en/stable/", "Documentation \u2197", True),
         ("https://github.com/mghasemi/sksurrogate/blob/master/CHANGELOG.rst", "Changelog \u2197", True),
     ]),
     ("Site", [

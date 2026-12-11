@@ -117,8 +117,8 @@
   <!-- Manual: PDF is an untracked build artifact; the link stays on RTD until a GitHub Release
        ships the PDF, then flip the href (content-plan S1 ⚠). -->
   <nav>
-    <a href="https://sksurrogate.readthedocs.io/en/latest/intro.html" target="_blank" rel="noopener">Docs ↗</a>
-    <a href="https://sksurrogate.readthedocs.io/en/latest/" target="_blank" rel="noopener">Manual ↗</a>
+    <a href="https://sksurrogate.readthedocs.io/en/stable/intro.html" target="_blank" rel="noopener">Docs ↗</a>
+    <a href="https://sksurrogate.readthedocs.io/en/stable/" target="_blank" rel="noopener">Manual ↗</a>
     <a href="https://github.com/mghasemi/sksurrogate" target="_blank" rel="noopener">GitHub ↗</a>
   </nav>
 </div>
@@ -135,8 +135,8 @@
     <a href="#stages">Workflow</a>
     <a href="#evidence">Benchmarks</a>
     <a href="blog/">Blog</a>
-    <a href="https://sksurrogate.readthedocs.io/en/latest/intro.html" target="_blank" rel="noopener">Docs</a>
-    <a href="https://sksurrogate.readthedocs.io/en/latest/" target="_blank" rel="noopener">Manual</a>
+    <a href="https://sksurrogate.readthedocs.io/en/stable/intro.html" target="_blank" rel="noopener">Docs</a>
+    <a href="https://sksurrogate.readthedocs.io/en/stable/" target="_blank" rel="noopener">Manual</a>
   </div>
   <a class="btn" href="#qs">Get started</a>
 </nav>
@@ -161,7 +161,7 @@
     </div>
     <div class="cta-row">
       <a class="btn" href="#qs">Get started</a>
-      <a class="doc-link" href="https://sksurrogate.readthedocs.io/en/latest/intro.html" target="_blank" rel="noopener">Read the docs ↗</a>
+      <a class="doc-link" href="https://sksurrogate.readthedocs.io/en/stable/intro.html" target="_blank" rel="noopener">Read the docs ↗</a>
     </div>
     <!-- meta: MIT (setup.py), drop-in BaseSearchCV (readme.rst), scikit-learn 1.x, launch version -->
     <div class="meta mono"><span>MIT licence</span><span>BaseSearchCV drop-in</span><span>scikit-learn 1.x</span><span>v0.8.2</span></div>
@@ -458,7 +458,7 @@
     <!-- Artifact: stability contour figure (regenerable; caption/allowed claims in the script docstring) -->
     <div class="crown"><span class="claim"><b>A stable plateau, not a brittle peak.</b> The surrogate response surface makes the neighborhood of the optimum inspectable — broad plateaus and needle-like peaks are visible at a glance before you commit a run.</span><a class="src" href="#evidence">figure above ↑</a></div>
     <!-- nested CV + paired protocol checks + split-conformal coverage diagnostics (walkthrough steps 10–13; P1.4) -->
-    <div class="crown"><span class="claim"><b>Statistical evaluation, not a single score.</b> Repeated nested cross-validation, paired comparison protocol checks, and split-conformal intervals with coverage diagnostics — the "90 % interval" is a number you can check, not an adjective.</span><a class="src" href="https://sksurrogate.readthedocs.io/en/latest/controlplane.html" target="_blank" rel="noopener">docs ↗</a></div>
+    <div class="crown"><span class="claim"><b>Statistical evaluation, not a single score.</b> Repeated nested cross-validation, paired comparison protocol checks, and split-conformal intervals with coverage diagnostics — the "90 % interval" is a number you can check, not an adjective.</span><a class="src" href="https://sksurrogate.readthedocs.io/en/stable/controlplane.html" target="_blank" rel="noopener">docs ↗</a></div>
     <!-- projects/hypotheses/evidence/experiment design (research workspace above) -->
     <div class="crown"><span class="claim"><b>A research workspace with receipts.</b> Projects, hypotheses with a status lifecycle, evidence records that snapshot artifacts — plus LHS + GP-LCB experiment design for expensive physical experiments.</span><a class="src" href="#research">section above ↑</a></div>
     <!-- blog Finding 2: surrogate hybrid search, equal-budget benchmark published with raw data DOI and honest read of where it loses -->
@@ -466,7 +466,7 @@
     <!-- readme: BaseSearchCV drop-in -->
     <div class="crown"><span class="claim"><b>A drop-in, not a rewrite.</b> SurrogateRandomCV is a BaseSearchCV subclass — the same call shape as RandomizedSearchCV, so adopting it changes one import, not your codebase.</span><a class="src" href="https://github.com/mghasemi/sksurrogate/blob/master/readme.rst" target="_blank" rel="noopener">readme ↗</a></div>
     <!-- controlplane.rst: single port 8013, optional API key; MIT -->
-    <div class="crown"><span class="claim"><b>Yours to run.</b> One compose profile on a single port (8013), optional API key, MIT licence — no external service in the loop and nothing to migrate away from later.</span><a class="src" href="https://sksurrogate.readthedocs.io/en/latest/controlplane.html" target="_blank" rel="noopener">control plane docs ↗</a></div>
+    <div class="crown"><span class="claim"><b>Yours to run.</b> One compose profile on a single port (8013), optional API key, MIT licence — no external service in the loop and nothing to migrate away from later.</span><a class="src" href="https://sksurrogate.readthedocs.io/en/stable/controlplane.html" target="_blank" rel="noopener">control plane docs ↗</a></div>
   </div>
   <!-- Caveat: blog "Caveats I'm not hiding" + Finding 1 -->
   <p class="caveat">The honest caveat, from the benchmark post itself: these are small-budget results — seven seeds per cell, budgets of 30–60 evaluations, and a fixed-pipeline suite only three parameters wide. TPE remains competitive on flat landscapes at laptop budgets; SKSurrogate's edge is in stability, surface quality and evidence, not a universal accuracy crown.</p>
@@ -500,13 +500,13 @@ search.best_params_, search.best_score_</pre>
 <span class="c"># or from a source checkout — control-plane UI + API on http://localhost:8013, API key optional</span></pre>
       <!-- Three end-to-end example notebooks (classification · regression · time series) live in docs/notebooks.rst; they are master-only as of 2026-11-26, so link to the RTD page rather than labelling them part of the current release. -->
       <div class="atlaunch">
-        <a class="atchip" href="https://sksurrogate.readthedocs.io/en/latest/notebooks.html" target="_blank" rel="noopener"><span>3 end-to-end example notebooks</span><i>classification · regression · time series ↗</i></a>
+        <a class="atchip" href="https://sksurrogate.readthedocs.io/en/stable/notebooks.html" target="_blank" rel="noopener"><span>3 end-to-end example notebooks</span><i>classification · regression · time series ↗</i></a>
         <div class="atchip"><span>2-minute demo video</span><i>at launch</i></div>
       </div>
       <div style="display:flex;gap:26px;margin-top:24px">
-        <a class="doc-link" href="https://sksurrogate.readthedocs.io/en/latest/intro.html" target="_blank" rel="noopener">Read the docs ↗</a>
+        <a class="doc-link" href="https://sksurrogate.readthedocs.io/en/stable/intro.html" target="_blank" rel="noopener">Read the docs ↗</a>
         <!-- Manual is an untracked build artifact; the link stays on RTD until a release ships the PDF -->
-        <a class="doc-link" href="https://sksurrogate.readthedocs.io/en/latest/" target="_blank" rel="noopener">Manual ↗</a>
+        <a class="doc-link" href="https://sksurrogate.readthedocs.io/en/stable/" target="_blank" rel="noopener">Manual ↗</a>
       </div>
     </div>
   </div>
@@ -533,9 +533,9 @@ search.best_params_, search.best_score_</pre>
   <div><h5>Resources</h5><ul>
     <!-- RTD intro + controlplane verified 200 at build time -->
     <li><a href="benchmarks/">Benchmark page</a></li>
-    <li><a href="https://sksurrogate.readthedocs.io/en/latest/intro.html" target="_blank" rel="noopener">Documentation ↗</a></li>
-    <li><a href="https://sksurrogate.readthedocs.io/en/latest/controlplane.html" target="_blank" rel="noopener">Control plane ↗</a></li>
-    <li><a href="https://sksurrogate.readthedocs.io/en/latest/notebooks.html" target="_blank" rel="noopener">Example notebooks ↗</a></li>
+    <li><a href="https://sksurrogate.readthedocs.io/en/stable/intro.html" target="_blank" rel="noopener">Documentation ↗</a></li>
+    <li><a href="https://sksurrogate.readthedocs.io/en/stable/controlplane.html" target="_blank" rel="noopener">Control plane ↗</a></li>
+    <li><a href="https://sksurrogate.readthedocs.io/en/stable/notebooks.html" target="_blank" rel="noopener">Example notebooks ↗</a></li>
     <li><a href="quickstart/">Quickstart</a></li>
     <li><a href="concepts/">Concepts</a></li>
     <li><a href="blog/">Blog</a></li>
