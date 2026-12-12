@@ -189,6 +189,17 @@ def crumb(rel, *parts):
     return html + "</div>"
 
 
+KATEX_SCRIPTS = (
+    '<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.19.1/dist/katex.min.css" crossorigin="anonymous">\n'
+    '<script defer src="https://cdn.jsdelivr.net/npm/katex@0.19.1/dist/katex.min.js" crossorigin="anonymous"></script>\n'
+    '<script defer src="https://cdn.jsdelivr.net/npm/katex@0.19.1/dist/contrib/auto-render.min.js" crossorigin="anonymous"></script>\n'
+    '<script>window.addEventListener("DOMContentLoaded", function () {'
+    ' renderMathInElement(document.body, {'
+    ' delimiters: [{left: "$$", right: "$$", display: true},'
+    ' {left: "$", right: "$", display: false}],'
+    ' throwOnError: false }); });</script>\n'
+)
+
 # ------------------------------------------------------------------ driver
 def main():
     from site_pages import PAGES  # same directory as this script
@@ -236,7 +247,7 @@ def main():
                   '"datePublished":"2026-10-26","author":{"@type":"Person",'
                   '"name":"Mehdi Ghasemi","url":"https://mghasemi.net"}}\n</script>\n' % SITE)
         target = write_page("/blog/honest-benchmark/", title, desc, post_body,
-                            ogtype="article", jsonld=jsonld)
+                            ogtype="article", jsonld=jsonld, scripts=KATEX_SCRIPTS)
         written.append(("/blog/honest-benchmark/", target, False))
         print("wrote", os.path.relpath(target, ROOT))
 
