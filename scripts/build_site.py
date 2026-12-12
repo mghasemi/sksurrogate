@@ -240,6 +240,33 @@ def main():
         written.append(("/blog/honest-benchmark/", target, False))
         print("wrote", os.path.relpath(target, ROOT))
 
+    post2_src = os.path.join(ROOT, "scripts", "sources", "paired_comparison_body.html")
+    if os.path.exists(post2_src):
+        raw2 = open(post2_src).read().strip()
+
+        def post2_body(rel, raw=raw2):
+            body = raw.replace('href="../cite.html"', 'href="%scite/"' % rel)
+            body = re.sub(r'href="(?:\.\./)*cite/"', 'href="%scite/"' % rel, body)
+            body = re.sub(r'href="(?:\.\./)*blog/"', 'href="%sblog/"' % rel, body)
+            body = re.sub(r'href="(?:\.\./)*#', 'href="%s#' % rel, body)
+            return body
+
+        title2 = "Two models, twenty folds, and the cost nobody counts — SKSurrogate"
+        desc2 = ("A paired model comparison with the cost axis: on breast cancer and diabetes the "
+                 "linear model wins accuracy and cost, and the forest is dominated on every axis. "
+                 "Report the interval, the adjusted test and the bill.")
+        jsonld2 = ('<script type="application/ld+json">\n'
+                   '{"@context":"https://schema.org","@type":"BlogPosting",'
+                   '"mainEntityOfPage":"%s/blog/paired-comparison/",'
+                   '"headline":"Two models, twenty folds, and the cost nobody counts",'
+                   '"description":"A paired model comparison with the cost axis.",'
+                   '"datePublished":"2026-12-12","author":{"@type":"Person",'
+                   '"name":"Mehdi Ghasemi","url":"https://mghasemi.net"}}\n</script>\n' % SITE)
+        target2 = write_page("/blog/paired-comparison/", title2, desc2, post2_body,
+                             ogtype="article", jsonld=jsonld2)
+        written.append(("/blog/paired-comparison/", target2, False))
+        print("wrote", os.path.relpath(target2, ROOT))
+
     # Hand-authored post: this generator does not write it, but the sitemap is built
     # from `written`, so an unlisted post silently drops out of the sitemap on rebuild.
     written.append(("/blog/surrogate-optimization/",

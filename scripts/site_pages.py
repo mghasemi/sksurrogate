@@ -339,6 +339,16 @@ def blog(rel):
       <ul class="postlist">
         <li>
           <a href="%s">
+            <div class="date">12 December 2026 · benchmarks</div>
+            <h2>Two models, twenty folds, and the cost nobody counts</h2>
+            <p>Cross-validation scores from different fold lists are not comparable. A paired
+              comparison on one shared fold list — with fit time, latency and bundle size on the
+              same table — shows a logistic regression beating a 200-tree forest on accuracy
+              <em>and</em> on cost, and the row where the interval and the adjusted test disagree.</p>
+          </a>
+        </li>
+        <li>
+          <a href="%s">
             <div class="date">27 November 2026 · release</div>
             <h2>SKSurrogate 0.8.2: what ships, what it does not, and how to check</h2>
             <p>Reproducible search seeding, three end-to-end notebooks, and three fixes that came
@@ -365,7 +375,8 @@ def blog(rel):
               encoding was silently masking the surrogate's advantage.</p>
           </a>
         </li>
-      </ul>''' % (crumb(rel, "blog"), L(rel, "/blog/release-0-8-2/"),
+      </ul>''' % (crumb(rel, "blog"), L(rel, "/blog/paired-comparison/"),
+                  L(rel, "/blog/release-0-8-2/"),
                   L(rel, "/blog/surrogate-optimization/"),
                   L(rel, "/blog/honest-benchmark/"))
 

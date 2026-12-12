@@ -1,0 +1,292 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Two models, twenty folds, and the cost nobody counts — SKSurrogate</title>
+<meta name="description" content="A paired model comparison with the cost axis: on breast cancer and diabetes the linear model wins accuracy and cost, and the forest is dominated on every axis. Report the interval, the adjusted test and the bill.">
+<link rel="canonical" href="https://sksurrogate.com/blog/paired-comparison/">
+<meta property="og:site_name" content="SKSurrogate">
+<meta property="og:locale" content="en_US">
+<meta property="og:type" content="article">
+<meta property="og:url" content="https://sksurrogate.com/blog/paired-comparison/">
+<meta property="og:title" content="Two models, twenty folds, and the cost nobody counts — SKSurrogate">
+<meta property="og:description" content="A paired model comparison with the cost axis: on breast cancer and diabetes the linear model wins accuracy and cost, and the forest is dominated on every axis. Report the interval, the adjusted test and the bill.">
+<meta property="og:image" content="https://sksurrogate.com/assets/og-card.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="SKSurrogate — from raw dataset to deployed, drift-monitored model. MIT, pip install sksurrogate.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://sksurrogate.com/assets/og-card.png">
+<link rel="icon" href="../../assets/mark.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="../../icons/icon-180.png">
+<link rel="stylesheet" href="../../assets/site.css?v=fe4d8d60">
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"BlogPosting","mainEntityOfPage":"https://sksurrogate.com/blog/paired-comparison/","headline":"Two models, twenty folds, and the cost nobody counts","description":"A paired model comparison with the cost axis.","datePublished":"2026-12-12","author":{"@type":"Person","name":"Mehdi Ghasemi","url":"https://mghasemi.net"}}
+</script>
+</head>
+<body class="sub">
+
+<header class="topbar">
+  <a class="brand" href="../../"><img src="../../assets/mark.svg" alt="">SKSurrogate</a>
+  <nav>
+    <a href="../../">Product</a>
+    <a href="../../benchmarks/">Benchmarks</a>
+    <a href="../../concepts/">Concepts</a>
+    <a href="../../quickstart/">Quickstart</a>
+    <a href="../../blog/">Blog</a>
+    <a href="../../videos/">Videos</a>
+    <a href="../../faq/">FAQ</a>
+    <a href="../../cite/">Cite</a>
+    <a href="../../about/">About</a>
+    <a href="https://sksurrogate.readthedocs.io/en/stable/intro.html" target="_blank" rel="noopener">Docs ↗</a>
+    <a href="https://github.com/mghasemi/sksurrogate" target="_blank" rel="noopener">GitHub ↗</a>
+  </nav>
+</header>
+
+<main class="wrap">
+<h1>Two models, twenty folds, and the cost nobody counts</h1>
+  <p class="lede">How to read a paired model comparison — and why the third decimal place is not the
+    decision.</p>
+  <div class="byline">Mehdi Ghasemi · 12 December 2026 · benchmarks</div>
+
+  <div class="prose">
+    <blockquote>
+      <p><strong>TL;DR</strong></p>
+      <ul>
+        <li>Cross-validation scores from two different fold lists are not comparable. Subtracting
+          them produces a number that looks like an improvement and is not one. Every table below
+          comes from <strong>one shared fold list per family</strong> (20 folds: 5×4, seed 42), so
+          every delta is a <em>paired</em> statistic.</li>
+        <li>On breast cancer (WDBC), a logistic regression <strong>beats</strong> a 200-tree random
+          forest on accuracy by 2.1 points (95&nbsp;% CI [−2.9, −1.3] pp, 16 of 20 folds lost,
+          Holm-adjusted p&nbsp;=&nbsp;0.0011) — and the forest is <strong>≈50× slower to fit,
+          ≈115× slower per row and ≈460× larger on disk</strong> (936&nbsp;kB against 2.0&nbsp;kB).
+          It is dominated on all three axes.</li>
+        <li>The same shape holds on diabetes: ordinary least squares beats the forest by 5.5
+          R<sup>2</sup> points and the HistGradientBoosting model by 15.2, at a fraction of the
+          cost.</li>
+        <li>The lesson is not “linear models win”. It is: <strong>report the interval, the adjusted
+          test and the bill — or you are choosing a deployment on noise.</strong></li>
+      </ul>
+    </blockquote>
+
+    <h2>The number that looks like an improvement</h2>
+    <p>You tuned two models. Model A's cross-validation report says 0.9569, model B's says 0.9776.
+      You subtract: B is better by 2.1 points. Ship B.</p>
+    <p>Except the two reports came from different cross-validation runs, which means
+      <strong>different splits of the data</strong>. Model A was scored on rows that model B never
+      saw and vice versa. The subtraction is arithmetic, not evidence: you compared two averages
+      over two different samples and called the difference an effect. This is the most common way a
+      model selection goes wrong, and it is invisible in every table that reports only means.</p>
+    <p>A paired comparison removes the ambiguity: refit every candidate on
+      <strong>one materialised fold list</strong>, so index <em>i</em> is the same split for every
+      model, and every delta is the difference of two scores on the same rows. SKSurrogate's
+      comparison API does exactly that — <code>SKSurrogate.compare.compare_scores</code> takes
+      per-fold scores aligned by fold, and refuses unaligned arrays rather than guessing the
+      pairing.</p>
+
+    <h2>The run</h2>
+    <p>Two public datasets from <code>scikit-learn</code> (no downloads), three candidate pipelines
+      each, one shared fold list per family:</p>
+    <table>
+      <thead>
+        <tr><th>Family</th><th>Dataset</th><th>n × d</th><th>Metric</th><th>Folds</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Classification</td><td>breast cancer (WDBC)</td><td>569 × 30</td><td>accuracy</td>
+          <td>20 (5×4 repeated stratified, seed 42)</td></tr>
+        <tr><td>Regression</td><td>diabetes (Efron et al.)</td><td>442 × 10</td>
+          <td>R<sup>2</sup></td><td>20 (5×4 repeated K-fold, seed 42)</td></tr>
+      </tbody>
+    </table>
+    <p>The arms are deliberately boring — the point is the comparison machinery, not a
+      leaderboard:</p>
+    <ul>
+      <li><strong>Classification:</strong> standardised logistic regression; random forest
+        (200 trees, <code>max_depth=8</code>, <code>min_samples_leaf=2</code>); HistGradientBoosting
+        (200 iterations).</li>
+      <li><strong>Regression:</strong> standardised OLS; the same forest as a regressor; the same
+        HistGradientBoosting as a regressor.</li>
+    </ul>
+    <p>Costs are <strong>measured, not assumed</strong>: mean fit time per fold from the same
+      cross-validation run, median per-row prediction latency of the fitted pipeline (20 timed
+      repetitions over the full dataset), and the pickled bundle size on disk as the complexity
+      axis. Everything below was measured with the <code>sksurrogate==0.8.2</code> wheel from PyPI
+      in a clean environment (Python 3.14, scikit-learn 1.10.0, numpy 2.5.5); timing values are
+      hardware-dependent, the scores and statistics are not.</p>
+
+    <h2>Classification: the forest loses on accuracy <em>and</em> on cost</h2>
+    <table>
+      <thead>
+        <tr><th>Arm</th><th class="num">Accuracy (20 folds)</th><th class="num">Fit (s)</th>
+          <th class="num">Predict (ms/row)</th><th class="num">Bundle</th></tr>
+      </thead>
+      <tbody>
+        <tr><td><code>logreg</code></td><td class="num"><strong>0.9776 ± 0.0126</strong></td>
+          <td class="num">0.003</td><td class="num">0.0002</td><td class="num">2.0 kB</td></tr>
+        <tr><td><code>hgb</code></td><td class="num">0.9701 ± 0.0132</td>
+          <td class="num">0.120</td><td class="num">0.0027</td><td class="num">476 kB</td></tr>
+        <tr><td><code>rf</code></td><td class="num">0.9569 ± 0.0203</td>
+          <td class="num">0.165</td><td class="num">0.0230</td><td class="num">936 kB</td></tr>
+      </tbody>
+    </table>
+    <p>Paired against <code>logreg</code> as the control, with Holm adjustment across the two
+      comparisons:</p>
+    <table>
+      <thead>
+        <tr><th>Treatment</th><th class="num">Mean Δ</th><th>95&nbsp;% CI</th>
+          <th class="num">W/T/L</th><th class="num">p<sub>Holm</sub></th>
+          <th class="num">Cliff's δ</th><th>Distinguishable</th></tr>
+      </thead>
+      <tbody>
+        <tr><td><code>rf</code></td><td class="num">−0.0206</td>
+          <td>[−0.0290, −0.0128]</td><td class="num">1 / 3 / 16</td><td class="num">0.0011</td>
+          <td class="num">−0.75 (large)</td><td><strong>yes</strong></td></tr>
+        <tr><td><code>hgb</code></td><td class="num">−0.0075</td>
+          <td>[−0.0145, −0.0005]</td><td class="num">4 / 5 / 11</td><td class="num">0.0588</td>
+          <td class="num">−0.35 (medium)</td><td>no</td></tr>
+      </tbody>
+    </table>
+    <p>Read the <code>hgb</code> row carefully — it is the most instructive line in this post. The
+      interval excludes zero, and the raw story reads “probably worse”. But after Holm correction
+      for the family of two comparisons, p&nbsp;=&nbsp;0.059&nbsp;&gt;&nbsp;0.05:
+      <strong>not distinguishable at this sample size</strong>. SKSurrogate's rule is deliberately
+      two-part (interval excludes zero <strong>and</strong> adjusted p&nbsp;&lt;&nbsp;α), and this is
+      exactly the case where reporting only the mean — or only the interval — would let you
+      over-claim.</p>
+
+    <h2>Regression: the same shape, larger</h2>
+    <table>
+      <thead>
+        <tr><th>Arm</th><th class="num">R<sup>2</sup> (20 folds)</th><th class="num">Fit (s)</th>
+          <th class="num">Predict (ms/row)</th><th class="num">Bundle</th></tr>
+      </thead>
+      <tbody>
+        <tr><td><code>ols</code></td><td class="num"><strong>0.4801 ± 0.0779</strong></td>
+          <td class="num">0.001</td><td class="num">0.0002</td><td class="num">1.2 kB</td></tr>
+        <tr><td><code>rf</code></td><td class="num">0.4248 ± 0.0789</td>
+          <td class="num">0.186</td><td class="num">0.0294</td><td class="num">3.4 MB</td></tr>
+        <tr><td><code>hgb</code></td><td class="num">0.3286 ± 0.1004</td>
+          <td class="num">0.052</td><td class="num">0.0026</td><td class="num">405 kB</td></tr>
+      </tbody>
+    </table>
+    <table>
+      <thead>
+        <tr><th>Treatment</th><th class="num">Mean Δ</th><th>95&nbsp;% CI</th>
+          <th class="num">W/T/L</th><th class="num">p<sub>Holm</sub></th>
+          <th class="num">Cliff's δ</th><th>Distinguishable</th></tr>
+      </thead>
+      <tbody>
+        <tr><td><code>rf</code></td><td class="num">−0.0553</td>
+          <td>[−0.0819, −0.0301]</td><td class="num">3 / 0 / 17</td><td class="num">4.8×10<sup>−4</sup></td>
+          <td class="num">−0.70 (large)</td><td><strong>yes</strong></td></tr>
+        <tr><td><code>hgb</code></td><td class="num">−0.1515</td>
+          <td>[−0.1838, −0.1203]</td><td class="num">0 / 0 / 20</td><td class="num">3.8×10<sup>−6</sup></td>
+          <td class="num">−1.00 (large)</td><td><strong>yes</strong></td></tr>
+      </tbody>
+    </table>
+    <p>The forest loses 17 of 20 folds, the boosted model loses <strong>all twenty</strong>, and
+      both are one to three orders of magnitude more expensive. The R<sup>2</sup> spread is large
+      (σ ≈ 0.08 on n = 442) — which is precisely why the interval matters more than the mean.</p>
+
+    <h2>The Pareto front is where the decision lives</h2>
+    <p>Score, complexity, cost — the comparison API ranks all three and returns the non-dominated
+      set:</p>
+    <table>
+      <thead><tr><th>Family</th><th>Frontier</th><th>Dominated</th></tr></thead>
+      <tbody>
+        <tr><td>Classification</td><td><code>logreg</code> alone</td>
+          <td><code>rf</code> and <code>hgb</code>, both by <code>logreg</code></td></tr>
+        <tr><td>Regression</td><td><code>ols</code> alone</td>
+          <td><code>rf</code> and <code>hgb</code>, both by <code>ols</code></td></tr>
+      </tbody>
+    </table>
+    <p>On these two problems, the fancy model is not “a bit worse for a lot more compute” — it is
+      <strong>worse on every axis simultaneously</strong>. No trade-off exists to purchase, so
+      there is no decision to make.</p>
+    <p>That is the shape you want to see before you argue about a third decimal: a model that buys
+      accuracy with cost is a decision; a model that loses accuracy <em>and</em> costs more is a bug
+      in your model-selection loop.</p>
+
+    <h2>What this run does <em>not</em> say</h2>
+    <p>Honesty section, because this is an honest-benchmark post:</p>
+    <ul>
+      <li><strong>Two small, near-linear datasets.</strong> WDBC's features are summary statistics
+        of digitised cell nuclei; diabetes' ten predictors were chosen for linear models. Linear
+        arms are strong here <em>by construction of the data</em>, not by law. Do not carry the
+        conclusion to image or text workloads.</li>
+      <li><strong>Fold-level paired statistics condition on these two datasets.</strong> They say
+        nothing about a population of datasets — the package states this in every payload, and so
+        does this post.</li>
+      <li><strong>“Distinguishable” is descriptive, not confirmatory.</strong> With 20 folds and two
+        comparisons, a medium effect can sit just outside the adjusted threshold, as
+        <code>hgb</code> does at p&nbsp;=&nbsp;0.059.</li>
+      <li><strong>Selection itself is not adjusted for.</strong> You chose the arms; the test does
+        not know your researchers' degrees of freedom.</li>
+    </ul>
+
+    <h2>Reproduce it</h2>
+    <pre><code>from SKSurrogate.compare import compare_scores, pareto_frontier
+
+# per-fold scores, aligned to one shared fold list (index i = same split)
+stats = compare_scores(
+    {"logreg": folds_logreg, "rf": folds_rf, "hgb": folds_hgb},
+    control="logreg",
+)
+front = pareto_frontier({
+    "logreg": {"score": acc_logreg, "complexity": bytes_logreg, "cost": cost_logreg},
+    # ...
+})</code></pre>
+    <p>The full run — datasets, arms, cost measurement, and the JSON printed below — is in the
+      repository under <code>benchmarks/paired_comparison.py</code>, with the raw output archived as
+      <code>benchmarks/paired_comparison_0_8_2.json</code> in
+      <a href="https://github.com/mghasemi/sksurrogate" target="_blank" rel="noopener">github.com/mghasemi/sksurrogate</a>.
+      Two commands reproduce every number above (about five seconds of compute):</p>
+    <pre><code>git clone https://github.com/mghasemi/sksurrogate &amp;&amp; cd sksurrogate
+python benchmarks/paired_comparison.py   # 5×4 folds, seed 42</code></pre>
+    <p>Run the table before you argue about the third decimal. If both models fit your problem, the
+      cheaper one that wins the paired test is not a compromise — it is the finding.</p>
+  </div>
+</main>
+
+<footer class="subfooter">
+  <div>
+    <h5>Project</h5>
+    <ul>
+      <li><a href="https://github.com/mghasemi/sksurrogate" target="_blank" rel="noopener">GitHub ↗</a></li>
+      <li><a href="https://pypi.org/project/sksurrogate/" target="_blank" rel="noopener">PyPI ↗</a></li>
+      <li><a href="https://sksurrogate.readthedocs.io/en/stable/" target="_blank" rel="noopener">Documentation ↗</a></li>
+      <li><a href="https://github.com/mghasemi/sksurrogate/blob/master/CHANGELOG.rst" target="_blank" rel="noopener">Changelog ↗</a></li>
+    </ul>
+  </div>
+  <div>
+    <h5>Site</h5>
+    <ul>
+      <li><a href="../../quickstart/">Quickstart</a></li>
+      <li><a href="../../benchmarks/">Benchmarks</a></li>
+      <li><a href="../../concepts/">Concepts</a></li>
+      <li><a href="../../blog/">Blog</a></li>
+      <li><a href="../../videos/">Videos</a></li>
+      <li><a href="../../faq/">FAQ</a></li>
+      <li><a href="../../cite/">Citation</a></li>
+      <li><a href="../../about/">About</a></li>
+      <li><a href="../../roadmap/">Roadmap</a></li>
+      <li><a href="../../contact/">Contact</a></li>
+    </ul>
+  </div>
+  <div>
+    <h5>Maintainer</h5>
+    <ul>
+      <li><a href="https://mghasemi.net" target="_blank" rel="noopener">mghasemi.net ↗</a></li>
+      <li><a href="mailto:mehdi.ghasemi@gmail.com">mehdi.ghasemi@gmail.com</a></li>
+      <li><a href="https://orcid.org/0000-0002-9551-1780" target="_blank" rel="noopener">ORCID ↗</a></li>
+    </ul>
+  </div>
+</footer>
+<div class="subfootline">
+  <span>© 2019–2026 Mehdi Ghasemi · MIT licence</span>
+  <span>sksurrogate v0.8.2 · scikit-learn-native</span>
+</div>
+</body>
+</html>
