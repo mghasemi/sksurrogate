@@ -932,6 +932,40 @@ SURG_DESC = ("A methods explainer on the surface itself: what a surrogate model 
 
 SURG_WRITEUP = SITE_ROOT + "/blog/surrogate-optimization/"
 
+# --- the 2026-12 tutorial series: the first steps of a project, before any model is searched
+TUT1_ID = "F-yheLBT1BI"
+TUT1_URL = "https://www.youtube.com/watch?v=" + TUT1_ID
+TUT1_EMBED = "https://www.youtube-nocookie.com/embed/" + TUT1_ID
+TUT1_THUMB = "https://i.ytimg.com/vi/" + TUT1_ID + "/maxresdefault.jpg"
+TUT1_TITLE = "Your first SKSurrogate task: project, dataset, registration"
+TUT1_UPLOADED = "2026-12-12T03:21:45Z"
+TUT1_DURATION = "PT5M38S"
+TUT1_LENGTH_TEXT = "5 min 38 s"
+
+TUT2_ID = "qkC8WFhvwH4"
+TUT2_URL = "https://www.youtube.com/watch?v=" + TUT2_ID
+TUT2_EMBED = "https://www.youtube-nocookie.com/embed/" + TUT2_ID
+TUT2_THUMB = "https://i.ytimg.com/vi/" + TUT2_ID + "/maxresdefault.jpg"
+TUT2_TITLE = "Read the data before you model it"
+TUT2_UPLOADED = "2026-12-12T03:23:25Z"
+TUT2_DURATION = "PT6M48S"
+TUT2_LENGTH_TEXT = "6 min 48 s"
+
+TUT1_DESC = ("The first hour of a project, before anything is searched: create the project that "
+             "holds the research question, name the task the control plane keys on, upload a CSV, "
+             "read the schema it proposes, choose the target column and commit the training "
+             "partition — then register the validation split in one call. A notebook client drives "
+             "a live 0.8.2 control plane in the left panel while the UI it produces runs on the "
+             "right, so each call is the same action seen twice.")
+
+TUT2_DESC = ("Reading the data before it is modelled, on the same 606-row battery QC partition: "
+             "94 missing cells out of 8,484, a two-valued target at 18.15 % positive, a capacity "
+             "column correlating 0.996 with the label because it is measured after the outcome, two "
+             "thickness columns at VIF 843 and 837, four data-quality flags, Little's MCAR at "
+             "p = 0.9911, correlation pruning, a Sobol sensitivity ranking and the compiled EDA "
+             "report in markdown, PDF and LaTeX source.")
+
+
 
 def videos_jsonld():
     import json as _json
@@ -942,7 +976,11 @@ def videos_jsonld():
             (EOA_TITLE, EOA_DESC, EOA_THUMB, EOA_UPLOADED, EOA_DURATION,
              EOA_EMBED, EOA_URL),
             (SURG_TITLE, SURG_DESC, SURG_THUMB, SURG_UPLOADED, SURG_DURATION,
-             SURG_EMBED, SURG_URL)):
+             SURG_EMBED, SURG_URL),
+            (TUT1_TITLE, TUT1_DESC, TUT1_THUMB, TUT1_UPLOADED, TUT1_DURATION,
+             TUT1_EMBED, TUT1_URL),
+            (TUT2_TITLE, TUT2_DESC, TUT2_THUMB, TUT2_UPLOADED, TUT2_DURATION,
+             TUT2_EMBED, TUT2_URL)):
         data = {
             "@context": "https://schema.org",
             "@type": "VideoObject",
@@ -1004,6 +1042,28 @@ def videos(rel):
           <a href="%s">the write-up</a></p>
       </div>
 
+      <h2 class="video-title">%s</h2>
+      <div class="videofacade-wrap">
+        <a class="videofacade" href="%s" data-vid="%s" data-title="%s">
+          <img src="%s" alt="Title frame of the %s tutorial" width="1280" height="720" loading="lazy">
+          <span class="video-play">Play</span>
+          <span class="video-len">5:38</span>
+        </a>
+        <p class="video-meta">12 December 2026 · %s ·
+          <a href="%s" target="_blank" rel="noopener">watch on YouTube ↗</a></p>
+      </div>
+
+      <h2 class="video-title">%s</h2>
+      <div class="videofacade-wrap">
+        <a class="videofacade" href="%s" data-vid="%s" data-title="%s">
+          <img src="%s" alt="Title frame of the %s tutorial" width="1280" height="720" loading="lazy">
+          <span class="video-play">Play</span>
+          <span class="video-len">6:48</span>
+        </a>
+        <p class="video-meta">12 December 2026 · %s ·
+          <a href="%s" target="_blank" rel="noopener">watch on YouTube ↗</a></p>
+      </div>
+
       <div class="prose">
         <h2>What the first walkthrough covers</h2>
         <p>SKSurrogate does not search a grid and return a winner. It fits a response surface to the
@@ -1045,6 +1105,23 @@ def videos(rel):
           because they silently drop constraints, the six smooth surfaces and why tree ensembles stay
           out of the loop, and the equal-budget table where Optuna-TPE leads five of six — including
           the cells where the surrogate loses.</p>
+
+        <h2>The tutorial series</h2>
+        <p>Two newer videos work at the other end of the same loop: the first minutes of a project,
+          before any model is searched. Part one creates the research project, names the task the
+          control plane keys on, uploads a CSV, reads the schema it proposes, chooses the target
+          column and commits the training partition — then registers the validation split in a
+          single call. Part two reads the data before it is modelled: 94 missing cells out of 8,484
+          and 514 complete rows, a two-valued target at 18.15 %% positive, a capacity column
+          correlating 0.996 with the label because it is measured <em>after</em> the outcome, two
+          thickness columns at VIF 843 and 837, four data-quality flags, Little's MCAR at
+          p = 0.9911, correlation pruning, a Sobol ranking, and the compiled EDA report in markdown,
+          PDF and LaTeX source.</p>
+        <p>Both are shot against a live 0.8.2 control plane: a notebook client types its calls in
+          the left panel while the UI those calls produce runs on the right, so every figure on
+          screen has code behind it and every UI pixel is a capture from the same instance. The
+          <a href="https://sksurrogate.readthedocs.io/en/stable/ui-manual.html" target="_blank" rel="noopener">step-by-step
+          UI manual ↗</a> is the written counterpart, section for section.</p>
 
         <h2>What it is not</h2>
         <p>A benchmark result. The numbers that decide whether this beats a given baseline live on
@@ -1091,6 +1168,10 @@ def videos(rel):
                       EOA_LENGTH_TEXT, EOA_URL,
                       SURG_TITLE, SURG_URL, SURG_ID, SURG_TITLE, SURG_THUMB, SURG_TITLE,
                       SURG_LENGTH_TEXT, SURG_URL, L(rel, "/blog/surrogate-optimization/"),
+                      TUT1_TITLE, TUT1_URL, TUT1_ID, TUT1_TITLE, TUT1_THUMB, TUT1_TITLE,
+                      TUT1_LENGTH_TEXT, TUT1_URL,
+                      TUT2_TITLE, TUT2_URL, TUT2_ID, TUT2_TITLE, TUT2_THUMB, TUT2_TITLE,
+                      TUT2_LENGTH_TEXT, TUT2_URL,
                       L(rel, "/benchmarks/"), L(rel, "/quickstart/"), L(rel, "/concepts/"),
                       CHANNEL_URL, CHANNEL_SUBSCRIBE)
 

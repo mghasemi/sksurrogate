@@ -29,6 +29,12 @@
 </script>
 <script type="application/ld+json">
 {"@context": "https://schema.org", "@type": "VideoObject", "name": "Surrogate optimization: when the surface pays for itself", "description": "A methods explainer on the surface itself: what a surrogate model is for, what the default twenty-five-point warm-up actually buys at three, four and eight parameters, how the trust region contracts and why an infeasible solver is refused at construction, which six surfaces ship and why tree ensembles stay out of the loop, and the honest equal-budget benchmark where Optuna-TPE leads five of six datasets.", "thumbnailUrl": ["https://i.ytimg.com/vi/H3HjP2jJxoE/maxresdefault.jpg"], "uploadDate": "2026-11-27T18:12:55Z", "duration": "PT7M11S", "embedUrl": "https://www.youtube-nocookie.com/embed/H3HjP2jJxoE", "contentUrl": "https://www.youtube.com/watch?v=H3HjP2jJxoE", "url": "https://www.youtube.com/watch?v=H3HjP2jJxoE", "isPartOf": {"@id": "https://sksurrogate.com/#website"}, "publisher": {"@type": "Organization", "name": "SKSurrogate", "url": "https://sksurrogate.com/"}}
+</script>
+<script type="application/ld+json">
+{"@context": "https://schema.org", "@type": "VideoObject", "name": "Your first SKSurrogate task: project, dataset, registration", "description": "The first hour of a project, before anything is searched: create the project that holds the research question, name the task the control plane keys on, upload a CSV, read the schema it proposes, choose the target column and commit the training partition — then register the validation split in one call. A notebook client drives a live 0.8.2 control plane in the left panel while the UI it produces runs on the right, so each call is the same action seen twice.", "thumbnailUrl": ["https://i.ytimg.com/vi/F-yheLBT1BI/maxresdefault.jpg"], "uploadDate": "2026-12-12T03:21:45Z", "duration": "PT5M38S", "embedUrl": "https://www.youtube-nocookie.com/embed/F-yheLBT1BI", "contentUrl": "https://www.youtube.com/watch?v=F-yheLBT1BI", "url": "https://www.youtube.com/watch?v=F-yheLBT1BI", "isPartOf": {"@id": "https://sksurrogate.com/#website"}, "publisher": {"@type": "Organization", "name": "SKSurrogate", "url": "https://sksurrogate.com/"}}
+</script>
+<script type="application/ld+json">
+{"@context": "https://schema.org", "@type": "VideoObject", "name": "Read the data before you model it", "description": "Reading the data before it is modelled, on the same 606-row battery QC partition: 94 missing cells out of 8,484, a two-valued target at 18.15 % positive, a capacity column correlating 0.996 with the label because it is measured after the outcome, two thickness columns at VIF 843 and 837, four data-quality flags, Little's MCAR at p = 0.9911, correlation pruning, a Sobol sensitivity ranking and the compiled EDA report in markdown, PDF and LaTeX source.", "thumbnailUrl": ["https://i.ytimg.com/vi/qkC8WFhvwH4/maxresdefault.jpg"], "uploadDate": "2026-12-12T03:23:25Z", "duration": "PT6M48S", "embedUrl": "https://www.youtube-nocookie.com/embed/qkC8WFhvwH4", "contentUrl": "https://www.youtube.com/watch?v=qkC8WFhvwH4", "url": "https://www.youtube.com/watch?v=qkC8WFhvwH4", "isPartOf": {"@id": "https://sksurrogate.com/#website"}, "publisher": {"@type": "Organization", "name": "SKSurrogate", "url": "https://sksurrogate.com/"}}
 </script></head>
 <body class="sub">
 
@@ -90,6 +96,28 @@
           <a href="../blog/surrogate-optimization/">the write-up</a></p>
       </div>
 
+      <h2 class="video-title">Your first SKSurrogate task: project, dataset, registration</h2>
+      <div class="videofacade-wrap">
+        <a class="videofacade" href="https://www.youtube.com/watch?v=F-yheLBT1BI" data-vid="F-yheLBT1BI" data-title="Your first SKSurrogate task: project, dataset, registration">
+          <img src="https://i.ytimg.com/vi/F-yheLBT1BI/maxresdefault.jpg" alt="Title frame of the Your first SKSurrogate task: project, dataset, registration tutorial" width="1280" height="720" loading="lazy">
+          <span class="video-play">Play</span>
+          <span class="video-len">5:38</span>
+        </a>
+        <p class="video-meta">12 December 2026 · 5 min 38 s ·
+          <a href="https://www.youtube.com/watch?v=F-yheLBT1BI" target="_blank" rel="noopener">watch on YouTube ↗</a></p>
+      </div>
+
+      <h2 class="video-title">Read the data before you model it</h2>
+      <div class="videofacade-wrap">
+        <a class="videofacade" href="https://www.youtube.com/watch?v=qkC8WFhvwH4" data-vid="qkC8WFhvwH4" data-title="Read the data before you model it">
+          <img src="https://i.ytimg.com/vi/qkC8WFhvwH4/maxresdefault.jpg" alt="Title frame of the Read the data before you model it tutorial" width="1280" height="720" loading="lazy">
+          <span class="video-play">Play</span>
+          <span class="video-len">6:48</span>
+        </a>
+        <p class="video-meta">12 December 2026 · 6 min 48 s ·
+          <a href="https://www.youtube.com/watch?v=qkC8WFhvwH4" target="_blank" rel="noopener">watch on YouTube ↗</a></p>
+      </div>
+
       <div class="prose">
         <h2>What the first walkthrough covers</h2>
         <p>SKSurrogate does not search a grid and return a winner. It fits a response surface to the
@@ -131,6 +159,23 @@
           because they silently drop constraints, the six smooth surfaces and why tree ensembles stay
           out of the loop, and the equal-budget table where Optuna-TPE leads five of six — including
           the cells where the surrogate loses.</p>
+
+        <h2>The tutorial series</h2>
+        <p>Two newer videos work at the other end of the same loop: the first minutes of a project,
+          before any model is searched. Part one creates the research project, names the task the
+          control plane keys on, uploads a CSV, reads the schema it proposes, chooses the target
+          column and commits the training partition — then registers the validation split in a
+          single call. Part two reads the data before it is modelled: 94 missing cells out of 8,484
+          and 514 complete rows, a two-valued target at 18.15 % positive, a capacity column
+          correlating 0.996 with the label because it is measured <em>after</em> the outcome, two
+          thickness columns at VIF 843 and 837, four data-quality flags, Little's MCAR at
+          p = 0.9911, correlation pruning, a Sobol ranking, and the compiled EDA report in markdown,
+          PDF and LaTeX source.</p>
+        <p>Both are shot against a live 0.8.2 control plane: a notebook client types its calls in
+          the left panel while the UI those calls produce runs on the right, so every figure on
+          screen has code behind it and every UI pixel is a capture from the same instance. The
+          <a href="https://sksurrogate.readthedocs.io/en/stable/ui-manual.html" target="_blank" rel="noopener">step-by-step
+          UI manual ↗</a> is the written counterpart, section for section.</p>
 
         <h2>What it is not</h2>
         <p>A benchmark result. The numbers that decide whether this beats a given baseline live on
