@@ -183,6 +183,19 @@ Serving across pandas versions
   an error, because it describes a different estimator input. Caught by CI's
   *current deps* job on pandas 3.1.2, where the raw-frame serving test failed.
 
+Example notebooks
+~~~~~~~~~~~~~~~~~
+
+* **Fixed:** the three end-to-end notebooks called ``display(figure)`` after
+  ``save_figure(...)``, which renders only where the kernel supplies a repr for a
+  matplotlib ``Figure``. In a headless ``jupyter nbconvert --execute`` run — CI, a
+  rendered HTML export, the ``sksurrogate-lab`` image — the cell printed
+  ``<Figure size WxH with N Axes>`` and the plot never appeared, while the PNG and
+  the PDF still reached ``<task>-report/``. The shared helper
+  ``notebook_report.show`` now saves the figure and displays the PNG it wrote, so a
+  reader sees the same image in JupyterLab and in an executed export.
+  ``scientific_workflow.ipynb`` displays the file its own ``savefig`` call writes.
+
 Not bundled
 ~~~~~~~~~~~
 

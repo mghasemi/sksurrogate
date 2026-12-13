@@ -69,5 +69,6 @@ support.
 * `notebook_data.py` — the three generators plus the OpenML switch, each returning a
   `Dataset(frame, target, source, description)` with notes on how it was built.
 * `notebook_report.py` — figure saving (PNG for display, PDF for the report template),
-  Markdown table rendering, and `compile_pdf`, which degrades to a note when LaTeX is
-  missing instead of failing the notebook.
+  `show` (save and display the PNG, which is what makes a figure render in a headless
+  ``nbconvert`` run as well as in JupyterLab), Markdown table rendering, and `compile_pdf`,
+  which degrades to a note when LaTeX is missing instead of failing the notebook.

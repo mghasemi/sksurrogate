@@ -86,8 +86,10 @@ Each writes ``examples/notebooks/<task>-report/`` with ``report.md``, a branded
 and the figures. Those directories are gitignored: run the notebook to regenerate
 them. The shared helpers are ``notebook_data.py`` (the generators plus an OpenML
 opt-in via ``SKSURROGATE_NOTEBOOK_DATA=openml``) and ``notebook_report.py``
-(figure export, Markdown tables, and ``compile_pdf``, which reports a missing
-LaTeX installation instead of failing the run).
+(figure export, ``show`` — which saves a figure and displays the PNG, so the plot
+appears in a headless ``jupyter nbconvert --execute`` run and not just in JupyterLab
+— Markdown tables, and ``compile_pdf``, which reports a missing LaTeX installation
+instead of failing the run).
 
 The same three notebooks also ship inside the ``sksurrogate-lab`` image, where the
 container entrypoint seeds them into the Jupyter root as ``examples/`` on first

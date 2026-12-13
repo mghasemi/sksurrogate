@@ -143,6 +143,35 @@ def save_figure(figure, directory, stem: str, dpi: int = 200) -> Path:
     return path
 
 
+def show(figure, directory, stem: str, dpi: int = 200) -> Path:
+    """Save the figure and display the PNG that was written.
+
+    ``display(figure)`` renders only where the kernel supplies a repr for a
+    matplotlib ``Figure``; a plain ``Agg`` kernel — ``jupyter nbconvert
+    --execute``, a CI run, a headless export — supplies none, so the cell prints
+    ``<Figure size WxH with N Axes>`` and the plot never appears. Displaying the
+    file :func:`save_figure` just wrote keeps what the reader sees identical in
+    JupyterLab and in an executed HTML export, and guarantees it is the same
+    image that lands in ``<task>-report/``.
+
+    Returns the PNG path, like :func:`save_figure`.
+    """
+    import base64
+    from html import escape
+
+    from IPython.display import HTML, display  # a kernel is the only caller
+
+    path = save_figure(figure, directory, stem, dpi=dpi)
+    title = getattr(figure, "get_suptitle", lambda: "")()
+    alt = (title or "").strip() or slug(stem).replace("-", " ")
+    # An explicit <img> rather than display(Image(...)): only this form carries
+    # alt text into nbconvert's HTML export, which otherwise substitutes "No
+    # description has been provided for this image" and warns about every figure.
+    data = base64.b64encode(path.read_bytes()).decode("ascii")
+    display(HTML('<img src="data:image/png;base64,%s" alt="%s">' % (data, escape(alt))))
+    return path
+
+
 def compile_pdf(
     markdown: str,
     *,
