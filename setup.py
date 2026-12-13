@@ -87,7 +87,7 @@ setup(
     # without it in the wheel the escape hatch degrades to an error payload.
     # Pinned by the install-smoke CI job (reads it via importlib.resources).
     package_data={"sksurrogate_mcp": ["openapi_ops.json"]},
-    url="https://github.com/mghasemi/sksurrogate",
+    url="https://sksurrogate.com",
     license="MIT",
     # Ship the single authoritative licence file explicitly (setuptools also
     # auto-detects LICENSE, but naming it keeps the sdist deterministic).
@@ -114,7 +114,9 @@ setup(
     project_urls={
         "Source": "https://github.com/mghasemi/sksurrogate",
         "Documentation": "https://sksurrogate.readthedocs.io/",
-        "Zenodo (software)": "https://doi.org/10.5281/zenodo.23631823",
+        # Concept DOI, not a version DOI: it always resolves to the latest release, so this
+        # field cannot go stale at the next version bump. 0.8.2 itself is 10.5281/zenodo.24602786.
+        "Zenodo (software)": "https://doi.org/10.5281/zenodo.23325032",
         "Zenodo (benchmark data)": "https://doi.org/10.5281/zenodo.23629024",
     },
     install_requires=list(_CORE),
@@ -186,6 +188,7 @@ setup(
     classifiers=[
         "Development Status :: 4 - Beta",
         "Intended Audience :: Science/Research",
+        "Topic :: Scientific/Engineering :: Artificial Intelligence",
         "License :: OSI Approved :: MIT License",
         "Programming Language :: Python :: 3",
         "Programming Language :: Python :: 3.10",
