@@ -41,6 +41,8 @@ FOOTER = [
         ("https://pypi.org/project/sksurrogate/", "PyPI \u2197", True),
         ("https://sksurrogate.readthedocs.io/en/stable/", "Documentation \u2197", True),
         ("https://github.com/mghasemi/sksurrogate/blob/master/CHANGELOG.rst", "Changelog \u2197", True),
+        ("https://github.com/josephmisiti/awesome-machine-learning#python",
+         "Listed in awesome-machine-learning \u2197", True),
     ]),
     ("Site", [
         ("/quickstart/", "Quickstart", False),
