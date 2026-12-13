@@ -1,4 +1,4 @@
-|CI| |Doc| |PyPI| |DOI| |Licence|
+|CI| |Doc| |PyPI| |DOI| |Licence| |Awesome|
 
 |Logo|
 
@@ -447,6 +447,12 @@ The documentation is produced by `Sphinx <http://www.sphinx-doc.org/en/stable/>`
 as well as a bit of theory to explain each method briefly.
 For more details refer to the documentation at `sksurrogate.rtfd.io <http://sksurrogate.readthedocs.io/>`_.
 
+Recognition
+----------------
+Listed in the Python → General-Purpose ML section of
+`awesome-machine-learning <https://github.com/josephmisiti/awesome-machine-learning#python>`__
+since 2026-12-13, alongside Optuna, Optunity and sklearn-genetic-opt.
+
 License
 ================
 This code is distributed under `MIT license <https://en.wikipedia.org/wiki/MIT_License>`_:
@@ -490,3 +496,6 @@ MIT License
     :alt: DOI
 .. |Licence| image:: https://img.shields.io/badge/license-MIT-blue.svg
    :target: https://github.com/mghasemi/sksurrogate/blob/master/LICENSE
+.. |Awesome| image:: https://img.shields.io/badge/awesome--machine--learning-listed-blueviolet
+    :target: https://github.com/josephmisiti/awesome-machine-learning#python
+    :alt: Listed in awesome-machine-learning
