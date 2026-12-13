@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Drive SKSurrogate from an agent (MCP) — SKSurrogate</title>
+<meta name="description" content="The optional MCP server for SKSurrogate: 30 tools over a running control plane, per-user API-key authentication, the same audit trail as manual API calls, and an OpenAPI snapshot that stops an agent reaching a route that no longer exists.">
+<link rel="canonical" href="https://sksurrogate.com/agents/">
+<meta property="og:site_name" content="SKSurrogate">
+<meta property="og:locale" content="en_US">
+<meta property="og:type" content="article">
+<meta property="og:url" content="https://sksurrogate.com/agents/">
+<meta property="og:title" content="Drive SKSurrogate from an agent (MCP) — SKSurrogate">
+<meta property="og:description" content="The optional MCP server for SKSurrogate: 30 tools over a running control plane, per-user API-key authentication, the same audit trail as manual API calls, and an OpenAPI snapshot that stops an agent reaching a route that no longer exists.">
+<meta property="og:image" content="https://sksurrogate.com/assets/og-card.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="SKSurrogate — from raw dataset to deployed, drift-monitored model. MIT, pip install sksurrogate.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://sksurrogate.com/assets/og-card.png">
+<link rel="icon" href="../assets/mark.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="../icons/icon-180.png">
+<link rel="stylesheet" href="../assets/site.css?v=fe4d8d60">
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"WebPage","@id":"https://sksurrogate.com/agents/","url":"https://sksurrogate.com/agents/","name":"Drive SKSurrogate from an agent (MCP)","isPartOf":{"@id":"https://sksurrogate.com/#website"}}
+</script>
+</head>
+<body class="sub">
+
+<header class="topbar">
+  <a class="brand" href="../"><img src="../assets/mark.svg" alt="">SKSurrogate</a>
+  <nav>
+    <a href="../">Product</a>
+    <a href="../benchmarks/">Benchmarks</a>
+    <a href="../concepts/">Concepts</a>
+    <a href="../quickstart/">Quickstart</a>
+    <a href="../blog/">Blog</a>
+    <a href="../videos/">Videos</a>
+    <a href="../faq/">FAQ</a>
+    <a href="../cite/">Cite</a>
+    <a href="../about/">About</a>
+    <a href="https://sksurrogate.readthedocs.io/en/stable/intro.html" target="_blank" rel="noopener">Docs ↗</a>
+    <a href="https://github.com/mghasemi/sksurrogate" target="_blank" rel="noopener">GitHub ↗</a>
+  </nav>
+</header>
+
+<main class="wrap">
+<div class="crumb"><a href="../">sksurrogate</a><span>/</span>agents</div>
+      <h1>Drive SKSurrogate from an agent</h1>
+      <p class="lede">Drive it from the UI, the API, or any MCP client — the audit trail is
+        identical either way. The optional MCP server wraps a <strong>running</strong> control
+        plane over stdio with a per-user API key, so a coding agent registers data, launches an
+        experiment, waits on it, reads the analysis and promotes a model exactly as you would by
+        hand.</p>
+      <p class="chiprow"><span class="chip">Model Context Protocol</span>
+        <span class="chip">30 tools</span>
+        <span class="chip">per-user API key</span>
+        <span class="chip">same audit trail</span>
+        <span class="chip">stdio</span></p>
+      <div class="prose">
+        <h2>What it is</h2>
+        <p>SKSurrogate ships an optional MCP server so AI coding agents can drive a running
+          instance over its HTTP control plane. It is deliberately <em>external</em>: it wraps a
+          live API and changes nothing in the core package or the API layer. Its runtime lives in
+          an opt-in extra, so <code>pip install sksurrogate</code> and the Docker images stay free
+          of the SDK — the console script is <code>sksurrogate-mcp</code>.</p>
+        <p>The consequence that matters in a shared deployment: the server is a
+          <strong>client</strong>, not a privileged back door. It runs as your OS user, adds no
+          permissions of its own, and can do only what the key it authenticates with can do.</p>
+
+        <h2>Install and connect</h2>
+        <pre><code>pip install "sksurrogate[mcp]"      # httpx + the MCP Python SDK
+
+SKSURROGATE_API_URL=http://localhost:8013 \
+SKSURROGATE_API_KEY=sk-... sksurrogate-mcp</code></pre>
+        <p>A generic stdio client configuration:</p>
+        <pre><code>{
+  "mcpServers": {
+    "sksurrogate": {
+      "command": "/path/to/venv/bin/sksurrogate-mcp",
+      "env": {
+        "SKSURROGATE_API_URL": "http://localhost:8013",
+        "SKSURROGATE_API_KEY": "sk-..."
+      }
+    }
+  }
+}</code></pre>
+        <p>Point <code>command</code> at the absolute path of the console script: GUI clients do
+          not inherit your shell <code>PATH</code>, and “command not found” is the most common
+          setup failure. Raise the per-tool-call timeout to at least the largest
+          <code>job_wait</code> cap you intend to use (it allows up to 900 s); the job keeps
+          running server-side if a client cuts the wait off, and a later call still collects it.</p>
+        <p>A key is minted per person, never an admin session:
+          <code>python -m api.auth_cli create-key --username &lt;name&gt;</code> prints the secret
+          once, and <code>DELETE /api/auth/keys/{key_id}</code> revokes it. Grant the minimum the
+          task needs — <code>viewer</code> for read-only exploration, <code>editor</code> when the
+          agent must run experiments, <code>owner</code> only if automated promotion is genuinely
+          wanted.</p>
+
+        <h2>What the agent can do</h2>
+        <p>Twenty-nine curated tools grouped by workflow stage, plus one escape hatch.</p>
+        <table>
+          <thead><tr><th>Stage</th><th>Tools</th></tr></thead>
+          <tbody>
+            <tr><td><b>Data</b></td><td><code>health</code>, <code>list_tasks</code>, <code>task_overview</code>, <code>experiment_options</code>, <code>register_dataset</code>, <code>dataset_preflight</code>, <code>impute_missing</code>, <code>set_ignored_columns</code>, <code>dataset_preview</code></td></tr>
+            <tr><td><b>Experiments and jobs</b></td><td><code>run_experiment</code>, <code>optimize_pipeline</code>, <code>job_wait</code>, <code>job_diagnose</code>, <code>stop_job</code>, <code>resume_job</code></td></tr>
+            <tr><td><b>Analysis</b></td><td><code>sensitivity_analysis</code>, <code>top_features</code>, <code>explain_model</code>, <code>explain_row</code>, <code>evaluation_metrics</code>, <code>nested_cv</code></td></tr>
+            <tr><td><b>Lifecycle</b></td><td><code>registry_summary</code>, <code>quality_gate_check</code>, <code>promote_model</code>, <code>predict</code>, <code>predict_batch</code></td></tr>
+            <tr><td><b>Research records</b></td><td><code>project_create</code>, <code>project_update</code>, <code>project_note</code></td></tr>
+            <tr><td><b>Escape hatch</b></td><td><code>api_request</code> — any of the control plane’s 150+ operations, without tool sprawl</td></tr>
+          </tbody>
+        </table>
+        <p><code>job_wait</code> is the tool that makes agent use practical: it polls inside the
+          server and emits MCP progress notifications distilled from the live log — trial count,
+          phase and best score so far — instead of spending an agent turn per poll. Submitting a
+          second live job of the same kind is refused, naming the job already running.</p>
+
+        <h2>Guardrails, not just tools</h2>
+        <p>The escape hatch is the risk in any MCP server, so it is bounded twice.
+          <code>api_request</code> validates its method and path against an embedded OpenAPI
+          snapshot regenerated from the control plane it shipped beside; a unit test asserts that
+          every curated tool’s hardcoded route exists in that snapshot, and the drift test
+          <code>tests/test_mcp_snapshot_drift.py</code> fails the build when the snapshot and the
+          live API disagree on any added, renamed or removed route — or on the core version.
+          An older server against a newer core therefore degrades predictably: unknown routes are
+          refused, and a curated route that disappeared returns the API’s own 404 as an error
+          payload.</p>
+        <p>Expected failures do not raise. Tools return structured payloads such as
+          <code>{"error": "&lt;detail&gt;", "status_code": 409}</code>, and an unreachable host
+          degrades to the same shape, because an MCP exception would strip the message an agent
+          needs. Malformed inputs are rejected locally, before anything reaches the API.</p>
+
+        <h2>What it does not do</h2>
+        <ul>
+          <li><b>It does not tune anything itself.</b> There must be a running control plane at
+            <code>SKSURROGATE_API_URL</code>; without one the tools return an error payload.</li>
+          <li><b>No admin session, no shared static key.</b> A shared key owns no keys, is not
+            attributable to a person, and bypasses per-user scoping — so it is not what this
+            server is meant to use.</li>
+          <li><b>No row-level data export.</b> <code>dataset_preview</code> returns capped samples
+            only; row export is deliberately absent from the tool surface.</li>
+          <li><b>Nothing irreversible auto-chains.</b> Imputation materialization, promotion and
+            resets are explicit calls — the server never sequences them on its own.</li>
+          <li><b>It is not a chat assistant.</b> It exposes control-plane operations as tools; the
+            evidence-labelled drafting mode that ships in v0.8 is a separate, opt-in feature of
+            the control plane itself.</li>
+          <li><b>The key sits in plaintext in the client config.</b> <code>chmod 600</code> the
+            file, never commit it, and keep the control plane on loopback or behind TLS when the
+            network is not trusted.</li>
+        </ul>
+
+        <h2>Verify it</h2>
+        <pre><code># the embedded route snapshot still matches the live API (also a CI step)
+python scripts/generate_mcp_openapi_snapshot.py --check
+
+# tool registry, job-state transitions, duplicate-live-job refusal, stdio round-trips
+pytest tests/test_mcp_server.py tests/test_mcp_snapshot_drift.py</code></pre>
+        <p>One release, one version: the server ships inside the <code>sksurrogate</code>
+          distribution, so pin it to the core —
+          <code>pip install "sksurrogate[mcp]==&lt;core-version&gt;"</code>.</p>
+        <p>Full client configurations for Hermes and Claude Desktop, the security notes and the
+          complete tool catalog are in the
+          <a href="https://sksurrogate.readthedocs.io/en/stable/mcp-server.html" target="_blank" rel="noopener">MCP chapter</a>.
+          The tuner itself is still the point — start with the
+          <a href="../quickstart/">quickstart</a>.</p>
+      </div>
+</main>
+
+<footer class="subfooter">
+  <div>
+    <h5>Project</h5>
+    <ul>
+      <li><a href="https://github.com/mghasemi/sksurrogate" target="_blank" rel="noopener">GitHub ↗</a></li>
+      <li><a href="https://pypi.org/project/sksurrogate/" target="_blank" rel="noopener">PyPI ↗</a></li>
+      <li><a href="https://sksurrogate.readthedocs.io/en/stable/" target="_blank" rel="noopener">Documentation ↗</a></li>
+      <li><a href="https://github.com/mghasemi/sksurrogate/blob/master/CHANGELOG.rst" target="_blank" rel="noopener">Changelog ↗</a></li>
+    </ul>
+  </div>
+  <div>
+    <h5>Site</h5>
+    <ul>
+      <li><a href="../quickstart/">Quickstart</a></li>
+      <li><a href="../agents/">Agents (MCP)</a></li>
+      <li><a href="../benchmarks/">Benchmarks</a></li>
+      <li><a href="../concepts/">Concepts</a></li>
+      <li><a href="../blog/">Blog</a></li>
+      <li><a href="../videos/">Videos</a></li>
+      <li><a href="../faq/">FAQ</a></li>
+      <li><a href="../cite/">Citation</a></li>
+      <li><a href="../about/">About</a></li>
+      <li><a href="../roadmap/">Roadmap</a></li>
+      <li><a href="../contact/">Contact</a></li>
+    </ul>
+  </div>
+  <div>
+    <h5>Maintainer</h5>
+    <ul>
+      <li><a href="https://mghasemi.net" target="_blank" rel="noopener">mghasemi.net ↗</a></li>
+      <li><a href="mailto:mehdi.ghasemi@gmail.com">mehdi.ghasemi@gmail.com</a></li>
+      <li><a href="https://orcid.org/0000-0002-9551-1780" target="_blank" rel="noopener">ORCID ↗</a></li>
+    </ul>
+  </div>
+</footer>
+<div class="subfootline">
+  <span>© 2019–2026 Mehdi Ghasemi · MIT licence</span>
+  <span>sksurrogate v0.8.2 · scikit-learn-native</span>
+</div>
+</body>
+</html>

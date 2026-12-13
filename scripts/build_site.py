@@ -44,6 +44,7 @@ FOOTER = [
     ]),
     ("Site", [
         ("/quickstart/", "Quickstart", False),
+        ("/agents/", "Agents (MCP)", False),
         ("/benchmarks/", "Benchmarks", False),
     ("/concepts/", "Concepts", False),
         ("/blog/", "Blog", False),

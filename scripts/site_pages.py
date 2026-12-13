@@ -83,12 +83,12 @@ AML(preset="classification").fit(X, y)</code></pre>
             — the API, the UI and the compose profile on port 8013.</li>
           <li><a href="https://sksurrogate.readthedocs.io/en/stable/model-comparison.html" target="_blank" rel="noopener">Paired model comparison ↗</a>
             — refit 2–8 stored bundles on one shared fold list; bootstrap intervals, Holm-adjusted Wilcoxon tests and calibration, labelled exploratory.</li>
-          <li><a href="https://sksurrogate.readthedocs.io/en/stable/mcp-server.html" target="_blank" rel="noopener">MCP server for agents ↗</a>
-            — pip install sksurrogate[mcp]; an AI coding agent drives the same control plane (register, launch, wait, analyse, promote) with per-user key auth and a full audit trail.</li>
+          <li><a href="%s">MCP server for agents</a>
+            — pip install sksurrogate[mcp]; an AI coding agent drives the same control plane (register, launch, wait, analyse, promote) with per-user key auth and a full audit trail (<a href="https://sksurrogate.readthedocs.io/en/stable/mcp-server.html" target="_blank" rel="noopener">manual ↗</a>).</li>
           <li><a href="%s">Benchmarks</a> — what the search claims, and where it does not win.</li>
           <li><a href="%s">Concepts</a> — what surrogate-based optimization is, and when it pays.</li>
         </ul>
-      </div>''' % (crumb(rel, "quickstart"), L(rel, "/benchmarks/"), L(rel, "/concepts/"))
+      </div>''' % (crumb(rel, "quickstart"), L(rel, "/agents/"), L(rel, "/benchmarks/"), L(rel, "/concepts/"))
 
 
 # ---------------------------------------------------------------- benchmarks
@@ -1221,10 +1221,136 @@ def vs_optuna(rel):
       </div>''' % (crumb(rel, "vs-optuna"), L(rel, "/#evidence"), L(rel, "/benchmarks/"), TODO)
 
 
+# ------------------------------------------------------------------- agents
+def agents(rel):
+    return '''%s
+      <h1>Drive SKSurrogate from an agent</h1>
+      <p class="lede">Drive it from the UI, the API, or any MCP client — the audit trail is
+        identical either way. The optional MCP server wraps a <strong>running</strong> control
+        plane over stdio with a per-user API key, so a coding agent registers data, launches an
+        experiment, waits on it, reads the analysis and promotes a model exactly as you would by
+        hand.</p>
+      <p class="chiprow"><span class="chip">Model Context Protocol</span>
+        <span class="chip">30 tools</span>
+        <span class="chip">per-user API key</span>
+        <span class="chip">same audit trail</span>
+        <span class="chip">stdio</span></p>
+      <div class="prose">
+        <h2>What it is</h2>
+        <p>SKSurrogate ships an optional MCP server so AI coding agents can drive a running
+          instance over its HTTP control plane. It is deliberately <em>external</em>: it wraps a
+          live API and changes nothing in the core package or the API layer. Its runtime lives in
+          an opt-in extra, so <code>pip install sksurrogate</code> and the Docker images stay free
+          of the SDK — the console script is <code>sksurrogate-mcp</code>.</p>
+        <p>The consequence that matters in a shared deployment: the server is a
+          <strong>client</strong>, not a privileged back door. It runs as your OS user, adds no
+          permissions of its own, and can do only what the key it authenticates with can do.</p>
+
+        <h2>Install and connect</h2>
+        <pre><code>pip install "sksurrogate[mcp]"      # httpx + the MCP Python SDK
+
+SKSURROGATE_API_URL=http://localhost:8013 \\
+SKSURROGATE_API_KEY=sk-... sksurrogate-mcp</code></pre>
+        <p>A generic stdio client configuration:</p>
+        <pre><code>{
+  "mcpServers": {
+    "sksurrogate": {
+      "command": "/path/to/venv/bin/sksurrogate-mcp",
+      "env": {
+        "SKSURROGATE_API_URL": "http://localhost:8013",
+        "SKSURROGATE_API_KEY": "sk-..."
+      }
+    }
+  }
+}</code></pre>
+        <p>Point <code>command</code> at the absolute path of the console script: GUI clients do
+          not inherit your shell <code>PATH</code>, and “command not found” is the most common
+          setup failure. Raise the per-tool-call timeout to at least the largest
+          <code>job_wait</code> cap you intend to use (it allows up to 900 s); the job keeps
+          running server-side if a client cuts the wait off, and a later call still collects it.</p>
+        <p>A key is minted per person, never an admin session:
+          <code>python -m api.auth_cli create-key --username &lt;name&gt;</code> prints the secret
+          once, and <code>DELETE /api/auth/keys/{key_id}</code> revokes it. Grant the minimum the
+          task needs — <code>viewer</code> for read-only exploration, <code>editor</code> when the
+          agent must run experiments, <code>owner</code> only if automated promotion is genuinely
+          wanted.</p>
+
+        <h2>What the agent can do</h2>
+        <p>Twenty-nine curated tools grouped by workflow stage, plus one escape hatch.</p>
+        <table>
+          <thead><tr><th>Stage</th><th>Tools</th></tr></thead>
+          <tbody>
+            <tr><td><b>Data</b></td><td><code>health</code>, <code>list_tasks</code>, <code>task_overview</code>, <code>experiment_options</code>, <code>register_dataset</code>, <code>dataset_preflight</code>, <code>impute_missing</code>, <code>set_ignored_columns</code>, <code>dataset_preview</code></td></tr>
+            <tr><td><b>Experiments and jobs</b></td><td><code>run_experiment</code>, <code>optimize_pipeline</code>, <code>job_wait</code>, <code>job_diagnose</code>, <code>stop_job</code>, <code>resume_job</code></td></tr>
+            <tr><td><b>Analysis</b></td><td><code>sensitivity_analysis</code>, <code>top_features</code>, <code>explain_model</code>, <code>explain_row</code>, <code>evaluation_metrics</code>, <code>nested_cv</code></td></tr>
+            <tr><td><b>Lifecycle</b></td><td><code>registry_summary</code>, <code>quality_gate_check</code>, <code>promote_model</code>, <code>predict</code>, <code>predict_batch</code></td></tr>
+            <tr><td><b>Research records</b></td><td><code>project_create</code>, <code>project_update</code>, <code>project_note</code></td></tr>
+            <tr><td><b>Escape hatch</b></td><td><code>api_request</code> — any of the control plane’s 150+ operations, without tool sprawl</td></tr>
+          </tbody>
+        </table>
+        <p><code>job_wait</code> is the tool that makes agent use practical: it polls inside the
+          server and emits MCP progress notifications distilled from the live log — trial count,
+          phase and best score so far — instead of spending an agent turn per poll. Submitting a
+          second live job of the same kind is refused, naming the job already running.</p>
+
+        <h2>Guardrails, not just tools</h2>
+        <p>The escape hatch is the risk in any MCP server, so it is bounded twice.
+          <code>api_request</code> validates its method and path against an embedded OpenAPI
+          snapshot regenerated from the control plane it shipped beside; a unit test asserts that
+          every curated tool’s hardcoded route exists in that snapshot, and the drift test
+          <code>tests/test_mcp_snapshot_drift.py</code> fails the build when the snapshot and the
+          live API disagree on any added, renamed or removed route — or on the core version.
+          An older server against a newer core therefore degrades predictably: unknown routes are
+          refused, and a curated route that disappeared returns the API’s own 404 as an error
+          payload.</p>
+        <p>Expected failures do not raise. Tools return structured payloads such as
+          <code>{"error": "&lt;detail&gt;", "status_code": 409}</code>, and an unreachable host
+          degrades to the same shape, because an MCP exception would strip the message an agent
+          needs. Malformed inputs are rejected locally, before anything reaches the API.</p>
+
+        <h2>What it does not do</h2>
+        <ul>
+          <li><b>It does not tune anything itself.</b> There must be a running control plane at
+            <code>SKSURROGATE_API_URL</code>; without one the tools return an error payload.</li>
+          <li><b>No admin session, no shared static key.</b> A shared key owns no keys, is not
+            attributable to a person, and bypasses per-user scoping — so it is not what this
+            server is meant to use.</li>
+          <li><b>No row-level data export.</b> <code>dataset_preview</code> returns capped samples
+            only; row export is deliberately absent from the tool surface.</li>
+          <li><b>Nothing irreversible auto-chains.</b> Imputation materialization, promotion and
+            resets are explicit calls — the server never sequences them on its own.</li>
+          <li><b>It is not a chat assistant.</b> It exposes control-plane operations as tools; the
+            evidence-labelled drafting mode that ships in v0.8 is a separate, opt-in feature of
+            the control plane itself.</li>
+          <li><b>The key sits in plaintext in the client config.</b> <code>chmod 600</code> the
+            file, never commit it, and keep the control plane on loopback or behind TLS when the
+            network is not trusted.</li>
+        </ul>
+
+        <h2>Verify it</h2>
+        <pre><code># the embedded route snapshot still matches the live API (also a CI step)
+python scripts/generate_mcp_openapi_snapshot.py --check
+
+# tool registry, job-state transitions, duplicate-live-job refusal, stdio round-trips
+pytest tests/test_mcp_server.py tests/test_mcp_snapshot_drift.py</code></pre>
+        <p>One release, one version: the server ships inside the <code>sksurrogate</code>
+          distribution, so pin it to the core —
+          <code>pip install "sksurrogate[mcp]==&lt;core-version&gt;"</code>.</p>
+        <p>Full client configurations for Hermes and Claude Desktop, the security notes and the
+          complete tool catalog are in the
+          <a href="https://sksurrogate.readthedocs.io/en/stable/mcp-server.html" target="_blank" rel="noopener">MCP chapter</a>.
+          The tuner itself is still the point — start with the
+          <a href="%s">quickstart</a>.</p>
+      </div>''' % (crumb(rel, "agents"), L(rel, "/quickstart/"))
+
+
 PAGES = [
     dict(path="quickstart", title="SKSurrogate in five minutes — SKSurrogate",
          desc="Install SKSurrogate, run a surrogate-guided search over an SVM's hyperparameters, and switch to automatic pipeline design with AML — from the project readme.",
          body=quickstart, name="SKSurrogate in five minutes"),
+    dict(path="agents", title="Drive SKSurrogate from an agent (MCP) — SKSurrogate",
+         desc="The optional MCP server for SKSurrogate: 30 tools over a running control plane, per-user API-key authentication, the same audit trail as manual API calls, and an OpenAPI snapshot that stops an agent reaching a route that no longer exists.",
+         body=agents, name="Drive SKSurrogate from an agent (MCP)"),
     dict(path="benchmarks", title="Honest benchmark: surrogate search vs TPE at small budgets — SKSurrogate",
          desc="Equal-budget comparison of SKSurrogate's surrogate-guided search against Optuna-TPE, random search and a no-surrogate ablation on six public datasets, with the raw-data DOI.",
          body=benchmarks, name="Honest benchmark: surrogate search vs TPE at small budgets"),

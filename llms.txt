@@ -16,6 +16,7 @@
 ## Site
 - [Product page](https://sksurrogate.com/)
 - [Quickstart](https://sksurrogate.com/quickstart/)
+- [Agents and MCP](https://sksurrogate.com/agents/) — the optional MCP server: 30 tools over a running control plane, per-user API key, same audit trail
 - [Honest benchmark (data)](https://sksurrogate.com/benchmarks/) · [benchmark post](https://sksurrogate.com/blog/honest-benchmark/)
 - [SKSurrogate 0.8.2: what ships, what it does not, and how to check](https://sksurrogate.com/blog/release-0-8-2/) — the honest limit table and the commands that verify it
 - [Surrogate optimization, and when the surface pays for itself](https://sksurrogate.com/blog/surrogate-optimization/)

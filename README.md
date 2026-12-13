@@ -18,6 +18,7 @@ branch at the branch root by GitHub Pages.
 |---|---|---|
 | `index.html` | Product homepage (`#product` … `#qs`). Copy is frozen — do not edit. | no |
 | `quickstart/` | Five-minute path: pip install, `SurrogateRandomCV`, `AML`, links to the guides | yes |
+| `agents/` | The optional MCP server: install + client config, the 30-tool catalog by stage, the snapshot guardrail, what it does not do | yes |
 | `benchmarks/` | Citable benchmark page: arms table + B=30 results + caveat + DOIs | yes |
 | `blog/` | Post index | yes |
 | `blog/honest-benchmark/` | Long-form post; body lives in `scripts/sources/honest_benchmark_body.html` | body verbatim |
@@ -58,10 +59,10 @@ branch at the branch root by GitHub Pages.
 ## Scripts
 
 ```bash
-python scripts/build_site.py        # regenerate the nine pages + sitemap.xml
+python scripts/build_site.py        # regenerate the generated pages + sitemap.xml
 python scripts/make_llms_full.py    # regenerate llms-full.txt from index.html
 python scripts/make_og_card.py      # regenerate assets/og-card.png (1200x630)
-python scripts/site_audit.py        # 37 checks, PASS/FAIL, non-zero exit on failure
+python scripts/site_audit.py        # 41 checks, PASS/FAIL, non-zero exit on failure
 python scripts/site_audit.py --live # + HEAD-check the published URLs
 ```
 
@@ -84,7 +85,8 @@ Two checks need a rendering engine and are done in a browser instead:
 - **390 px overflow:** `document.documentElement.scrollWidth === clientWidth` on all 16 pages
   (verified at 390 and 360 px, 2026-11-18 — the earlier count of 12 predates `/videos/`, the four
   concept pages and `/vs-optuna/`). Wide tables and `<pre>` blocks stay inside their scroll
-  wrappers, so the document itself never overflows.
+  wrappers, so the document itself never overflows. Re-checked 2026-12-13 on `/agents/`, `/` and
+  `/quickstart/` at 390, 360 and 1440 px: `scrollWidth === clientWidth` on all three.
 - **1440 px fidelity:** section heights and pixels compared against a pre-change render. Sections
   are identical; only `footer` grew (+63 px) because the brief adds Blog/FAQ/Cite/About/Roadmap/
   Quickstart links to it. The copy hash in `scripts/fixtures/index_text.sha256` keeps that true
