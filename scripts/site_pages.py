@@ -339,6 +339,16 @@ def blog(rel):
       <ul class="postlist">
         <li>
           <a href="%s">
+            <div class="date">13 December 2026 · how-to</div>
+            <h2>BayesSearchCV on scikit-learn 1.10: the exact failure, and three ways out</h2>
+            <p>scikit-optimize is archived, and its <code>BayesSearchCV</code> now raises
+              <code>ValueError</code> at <code>fit()</code> on scikit-learn 1.10 — while the import
+              still succeeds. The measured version boundary, the cause, three migrations, and the
+              run where the same seed produced three different scores.</p>
+          </a>
+        </li>
+        <li>
+          <a href="%s">
             <div class="date">12 December 2026 · benchmarks</div>
             <h2>Two models, twenty folds, and the cost nobody counts</h2>
             <p>Cross-validation scores from different fold lists are not comparable. A paired
@@ -375,7 +385,8 @@ def blog(rel):
               encoding was silently masking the surrogate's advantage.</p>
           </a>
         </li>
-      </ul>''' % (crumb(rel, "blog"), L(rel, "/blog/paired-comparison/"),
+      </ul>''' % (crumb(rel, "blog"), L(rel, "/blog/bayessearchcv-migration/"),
+                  L(rel, "/blog/paired-comparison/"),
                   L(rel, "/blog/release-0-8-2/"),
                   L(rel, "/blog/surrogate-optimization/"),
                   L(rel, "/blog/honest-benchmark/"))

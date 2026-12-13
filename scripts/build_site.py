@@ -278,6 +278,33 @@ def main():
         written.append(("/blog/paired-comparison/", target2, False))
         print("wrote", os.path.relpath(target2, ROOT))
 
+    post3_src = os.path.join(ROOT, "scripts", "sources", "bayessearchcv_migration_body.html")
+    if os.path.exists(post3_src):
+        raw3 = open(post3_src).read().strip()
+
+        def post3_body(rel, raw=raw3):
+            body = raw.replace('href="../cite.html"', 'href="%scite/"' % rel)
+            body = re.sub(r'href="(?:\.\./)*cite/"', 'href="%scite/"' % rel, body)
+            body = re.sub(r'href="(?:\.\./)*blog/"', 'href="%sblog/"' % rel, body)
+            body = re.sub(r'href="(?:\.\./)*#"', 'href="%s#' % rel, body)
+            return body
+
+        title3 = "BayesSearchCV on scikit-learn 1.10: the exact failure, and three ways out — SKSurrogate"
+        desc3 = ("scikit-optimize is archived and its BayesSearchCV raises ValueError: Invalid "
+                 "parameter 'n_jobs' at fit on scikit-learn 1.10. The measured version boundary, "
+                 "the cause, and three migrations.")
+        jsonld3 = ('<script type="application/ld+json">\n'
+                   '{"@context":"https://schema.org","@type":"BlogPosting",'
+                   '"mainEntityOfPage":"%s/blog/bayessearchcv-migration/",'
+                   '"headline":"BayesSearchCV on scikit-learn 1.10: the exact failure, and three ways out",'
+                   '"description":"scikit-optimize is archived and its BayesSearchCV raises ValueError at fit on scikit-learn 1.10.",'
+                   '"datePublished":"2026-12-13","author":{"@type":"Person",'
+                   '"name":"Mehdi Ghasemi","url":"https://mghasemi.net"}}\n</script>\n' % SITE)
+        target3 = write_page("/blog/bayessearchcv-migration/", title3, desc3, post3_body,
+                             ogtype="article", jsonld=jsonld3)
+        written.append(("/blog/bayessearchcv-migration/", target3, False))
+        print("wrote", os.path.relpath(target3, ROOT))
+
     # Hand-authored post: this generator does not write it, but the sitemap is built
     # from `written`, so an unlisted post silently drops out of the sitemap on rebuild.
     written.append(("/blog/surrogate-optimization/",

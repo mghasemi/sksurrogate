@@ -1,0 +1,307 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BayesSearchCV on scikit-learn 1.10: the exact failure, and three ways out — SKSurrogate</title>
+<meta name="description" content="scikit-optimize is archived and its BayesSearchCV raises ValueError: Invalid parameter 'n_jobs' at fit on scikit-learn 1.10. The measured version boundary, the cause, and three migrations.">
+<link rel="canonical" href="https://sksurrogate.com/blog/bayessearchcv-migration/">
+<meta property="og:site_name" content="SKSurrogate">
+<meta property="og:locale" content="en_US">
+<meta property="og:type" content="article">
+<meta property="og:url" content="https://sksurrogate.com/blog/bayessearchcv-migration/">
+<meta property="og:title" content="BayesSearchCV on scikit-learn 1.10: the exact failure, and three ways out — SKSurrogate">
+<meta property="og:description" content="scikit-optimize is archived and its BayesSearchCV raises ValueError: Invalid parameter 'n_jobs' at fit on scikit-learn 1.10. The measured version boundary, the cause, and three migrations.">
+<meta property="og:image" content="https://sksurrogate.com/assets/og-card.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="SKSurrogate — from raw dataset to deployed, drift-monitored model. MIT, pip install sksurrogate.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://sksurrogate.com/assets/og-card.png">
+<link rel="icon" href="../../assets/mark.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="../../icons/icon-180.png">
+<link rel="stylesheet" href="../../assets/site.css?v=fe4d8d60">
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"BlogPosting","mainEntityOfPage":"https://sksurrogate.com/blog/bayessearchcv-migration/","headline":"BayesSearchCV on scikit-learn 1.10: the exact failure, and three ways out","description":"scikit-optimize is archived and its BayesSearchCV raises ValueError at fit on scikit-learn 1.10.","datePublished":"2026-12-13","author":{"@type":"Person","name":"Mehdi Ghasemi","url":"https://mghasemi.net"}}
+</script>
+</head>
+<body class="sub">
+
+<header class="topbar">
+  <a class="brand" href="../../"><img src="../../assets/mark.svg" alt="">SKSurrogate</a>
+  <nav>
+    <a href="../../">Product</a>
+    <a href="../../benchmarks/">Benchmarks</a>
+    <a href="../../concepts/">Concepts</a>
+    <a href="../../quickstart/">Quickstart</a>
+    <a href="../../blog/">Blog</a>
+    <a href="../../videos/">Videos</a>
+    <a href="../../faq/">FAQ</a>
+    <a href="../../cite/">Cite</a>
+    <a href="../../about/">About</a>
+    <a href="https://sksurrogate.readthedocs.io/en/stable/intro.html" target="_blank" rel="noopener">Docs ↗</a>
+    <a href="https://github.com/mghasemi/sksurrogate" target="_blank" rel="noopener">GitHub ↗</a>
+  </nav>
+</header>
+
+<main class="wrap">
+<h1>BayesSearchCV on scikit-learn 1.10: the exact failure, and three ways out</h1>
+  <p class="lede">It still imports. It dies at <code>fit()</code>. Here is the cause, the version
+    boundary, and what to do about it.</p>
+  <div class="byline">Mehdi Ghasemi · 13 December 2026 · how-to</div>
+
+  <div class="prose">
+    <blockquote>
+      <p><strong>TL;DR</strong></p>
+      <ul>
+        <li><code>from skopt import BayesSearchCV</code> works on scikit-learn 1.10. The
+          <em>fit</em> raises <code>ValueError: Invalid parameter 'n_jobs' for estimator
+          GaussianProcessRegressor(...)</code>.</li>
+        <li>Cause: scikit-optimize forwards <code>n_jobs</code> into its surrogate's constructor,
+          and scikit-learn 1.10 removed that parameter from
+          <code>GaussianProcessRegressor</code>. Passing <code>n_jobs=1</code> does not help.</li>
+        <li>The boundary, measured: scikit-learn 1.6.1, 1.8.0 and 1.9.0 work; <strong>1.10.0
+          fails</strong>.</li>
+        <li>scikit-optimize is <strong>archived</strong> (last push 2024-02-23; last release
+          0.10.2, 2024-06-04), so there is no upstream fix to wait for.</li>
+        <li>Three ways out: pin <code>scikit-learn&lt;1.10</code>, move to Optuna, or keep the
+          scikit-learn API with a <code>BaseSearchCV</code> subclass. The measured substitution is
+          further down — including the part where the same seed gave three different scores.</li>
+      </ul>
+    </blockquote>
+
+    <h2>The failure, reproduced</h2>
+    <pre><code>import sklearn
+from sklearn.datasets import load_breast_cancer
+from sklearn.ensemble import RandomForestClassifier
+from skopt import BayesSearchCV
+
+X, y = load_breast_cancer(return_X_y=True)          # 569 x 30
+search = BayesSearchCV(
+    RandomForestClassifier(),
+    {"n_estimators": [100, 300], "max_depth": [None, 4, 8]},
+    n_iter=20, cv=5, random_state=0,
+).fit(X, y)                                          # &lt;- ValueError, here</code></pre>
+    <p>Printed with <code>scikit-learn 1.10.0</code>, <code>numpy 2.5.5</code>,
+      <code>scikit-optimize 0.10.2</code>, Python 3.14. Two details waste people's time:</p>
+    <ul>
+      <li><strong>The import succeeds.</strong> Anything that checks whether the stack loads — an
+        import test, <code>pip check</code>, a healthy-looking CI run — will tell you it is fine.
+        It isn't.</li>
+      <li><strong><code>n_jobs</code> is not your parameter.</strong> Passing <code>n_jobs=1</code>
+        explicitly fails identically; so does leaving it out.</li>
+    </ul>
+
+    <h2>Why it happens</h2>
+    <p>scikit-optimize builds its surrogate through <code>cook_estimator(..., n_jobs=n_jobs)</code>
+      in <code>skopt/optimizer/optimizer.py</code>, and that argument lands in the constructor of
+      the default <code>GaussianProcessRegressor</code>. The class used to accept it. In
+      scikit-learn 1.10 it does not, so the constructor rejects the argument before any fitting
+      starts.</p>
+    <p>This is not a logic bug that a one-line patch in scikit-optimize could fix —
+      it is an assumption about a scikit-learn API that no longer holds, inside a repository that
+      is archived.</p>
+    <p>The boundary, measured by running the same snippet against pinned scikit-learn versions:</p>
+    <table>
+      <thead>
+        <tr><th>scikit-learn</th><th><code>BayesSearchCV(...).fit()</code></th><th>best CV accuracy</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>1.6.1</td><td>works</td><td>0.96662</td></tr>
+        <tr><td>1.8.0</td><td>works</td><td>0.96487</td></tr>
+        <tr><td>1.9.0</td><td>works</td><td>0.96311</td></tr>
+        <tr><td><strong>1.10.0</strong></td><td><strong><code>ValueError: Invalid parameter 'n_jobs'</code></strong></td><td>—</td></tr>
+      </tbody>
+    </table>
+    <p>All three working rows are the same problem at <code>n_iter=20, cv=5, random_state=0</code>,
+      and they differ by 0.0035 — which is the subject of the measured section below.</p>
+
+    <h2>It will not be fixed upstream</h2>
+    <table>
+      <thead>
+        <tr><th>Repository</th><th>State</th></tr>
+      </thead>
+      <tbody>
+        <tr><td><code>scikit-optimize/scikit-optimize</code></td><td><strong>archived</strong> (GitHub's
+          <code>archived</code> flag is set)</td></tr>
+        <tr><td>Last push</td><td>2024-02-23</td></tr>
+        <tr><td>Open issues</td><td>318</td></tr>
+        <tr><td>Latest release</td><td>0.10.2, uploaded 2024-06-04</td></tr>
+        <tr><td>Stars</td><td>2,829</td></tr>
+      </tbody>
+    </table>
+    <p>An archived repository accepts no pull requests. If you are waiting for a release that
+      handles scikit-learn 1.10, there is nothing to wait for.</p>
+
+    <h2>Three ways out</h2>
+
+    <h3>1. Pin scikit-learn below 1.10</h3>
+    <pre><code>pip install "scikit-learn&lt;1.10"</code></pre>
+    <p>Right when you have a working pipeline, the search is not on your critical path, and you can
+      defer the upgrade. The cost is that you stop receiving scikit-learn fixes, and the pin
+      propagates into every environment you deploy — which is how a two-week deferral becomes a
+      two-year one.</p>
+
+    <h3>2. Move to Optuna</h3>
+    <pre><code>import optuna
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.model_selection import cross_val_score
+
+def objective(trial):
+    model = RandomForestClassifier(
+        n_estimators=trial.suggest_categorical("n_estimators", [100, 300]),
+        max_depth=trial.suggest_categorical("max_depth", [None, 4, 8]),
+        random_state=0,
+    )
+    return cross_val_score(model, X, y, cv=5, scoring="accuracy").mean()
+
+study = optuna.create_study(direction="maximize", sampler=optuna.samplers.TPESampler(seed=0))
+study.optimize(objective, n_trials=20)</code></pre>
+    <p>Right when you are happy to leave the scikit-learn estimator API, want the most mature tuner
+      and the largest community, and do not need the search to <em>be</em> a
+      <code>BaseSearchCV</code>. This is the honest default answer for most people: in my own
+      benchmark, Optuna's TPE was as good as or better than my package on accuracy, and its
+      ecosystem is much larger.</p>
+
+    <h3>3. Keep the scikit-learn API: a <code>BaseSearchCV</code> subclass</h3>
+    <p>If what you actually need is the same <code>fit</code>/<code>predict</code> contract, the same
+      pipelines and cross-validators, but a surrogate instead of a grid:</p>
+    <pre><code>from SKSurrogate import SurrogateRandomCV      # was: from skopt import BayesSearchCV
+from sklearn.datasets import load_breast_cancer
+from sklearn.ensemble import RandomForestClassifier
+
+X, y = load_breast_cancer(return_X_y=True)
+search = SurrogateRandomCV(
+    RandomForestClassifier(random_state=0),
+    params={"n_estimators": [100, 300], "max_depth": [None, 4, 8]},   # lists and tuples, as before
+    cv=5, max_iter=20, random_state=0,
+).fit(X, y)</code></pre>
+    <p>The diff against your existing <code>BayesSearchCV</code> code is: one import, one class
+      name, and <code>n_iter=</code> → <code>max_iter=</code>. The search-space syntax
+      (<code>[100, 300]</code>, <code>(1e-3, 10.0)</code>, <code>[None, 4, 8]</code>) is unchanged,
+      and <code>best_params_</code>, <code>best_score_</code> and <code>cv_results_</code> keep
+      their meanings, because both are <code>BaseSearchCV</code> subclasses.</p>
+
+    <h2>What the substitution actually buys — measured</h2>
+    <p>Same estimator, same discrete space, same number of evaluations, same CV, same seed:</p>
+    <table>
+      <thead>
+        <tr><th></th><th><code>BayesSearchCV</code> (skopt 0.10.2)</th><th><code>SurrogateRandomCV</code> (0.8.2)</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>scikit-learn 1.6.1</td><td>0.96662</td><td>not run</td></tr>
+        <tr><td>scikit-learn 1.9.0</td><td>0.96311</td><td>not run</td></tr>
+        <tr><td><strong>scikit-learn 1.10.0</strong></td><td><strong><code>ValueError</code></strong></td>
+          <td><strong>0.964881</strong>, 20 evaluations, ≈6 s</td></tr>
+        <tr><td>best params (1.10)</td><td>—</td><td><code>n_estimators=100, max_depth=8</code></td></tr>
+      </tbody>
+    </table>
+
+    <h3>The part that matters more than the score</h3>
+    <p>The first time I ran that substitution it printed <strong>0.968390</strong>. The second run
+      printed <strong>0.966620</strong>. The third printed <strong>0.968406</strong> with a
+      <em>different</em> winning <code>max_depth</code>. Same code, same <code>random_state=0</code>,
+      same machine:</p>
+    <pre><code>RandomForestClassifier()                 # estimator not seeded
+  run 1: 0.968390  {'n_estimators': 100, 'max_depth': 8}
+  run 2: 0.966620  {'n_estimators': 100, 'max_depth': 8}
+  run 3: 0.968406  {'n_estimators': 100, 'max_depth': None}
+
+RandomForestClassifier(random_state=0)   # estimator seeded
+  run 1: 0.964881  {'n_estimators': 100, 'max_depth': 8}
+  run 2: 0.964881  {'n_estimators': 100, 'max_depth': 8}
+  run 3: 0.964881  {'n_estimators': 100, 'max_depth': 8}</code></pre>
+    <p>The search's <code>random_state</code> seeds <strong>the search</strong> — the sampling stream
+      and, since 0.8.2, the start point — but it does not seed <em>your estimator</em>. A random
+      forest without <code>random_state</code> scores differently on every fit, so candidate ranking
+      moves and the winner flips. If you need to reproduce a run, seed the estimator too: pass
+      <code>estimator__random_state=0</code> in the space, or construct it as
+      <code>RandomForestClassifier(random_state=0)</code>.</p>
+    <p>This is the same lesson as the previous section, one level down: <em>"it ran" and "it
+      reproduced" are different claims</em>, and only the second one is worth putting in a
+      report.</p>
+
+    <h3>What this does not show</h3>
+    <p>0.9649 against 0.9666 is a 0.0017 difference on a single 20-evaluation run of a 569-row
+      dataset: that is noise, not an improvement, and the honest reading of the table is "it runs,
+      and the score is in the same band". The package's published benchmark puts held-out accuracy
+      within ~0.002 of Optuna-TPE and finds portfolio systems (FLAML, AutoGluon) better at equal
+      wall clock, with about half the search budget going to surrogate overhead. This post is about
+      migration, not about winning a comparison.</p>
+
+    <h2>Reproduce it</h2>
+    <pre><code>python -m venv venv &amp;&amp; . venv/bin/activate
+pip install "scikit-learn==1.10.0" scikit-optimize sksurrogate
+python - &lt;&lt;'PY'
+import sklearn; print(sklearn.__version__)
+from sklearn.datasets import load_breast_cancer
+from sklearn.ensemble import RandomForestClassifier
+X, y = load_breast_cancer(return_X_y=True)
+try:
+    from skopt import BayesSearchCV
+    BayesSearchCV(RandomForestClassifier(),
+                  {"n_estimators": [100, 300], "max_depth": [None, 4, 8]},
+                  n_iter=20, cv=5, random_state=0).fit(X, y)
+    print("skopt: fit OK (unexpected on 1.10)")
+except ValueError as exc:
+    print("skopt: expected failure -&gt;", str(exc)[:80])
+
+from SKSurrogate import SurrogateRandomCV
+s = SurrogateRandomCV(RandomForestClassifier(random_state=0),
+                      params={"n_estimators": [100, 300], "max_depth": [None, 4, 8]},
+                      cv=5, max_iter=20, random_state=0).fit(X, y)
+print("sksurrogate:", round(s.best_score_, 6), s.best_params_)
+PY</code></pre>
+    <p>Every number in this post was measured on 2026-12-13 with Python 3.14, numpy 2.5.5,
+      scikit-optimize 0.10.2, scikit-learn 1.6.1 / 1.8.0 / 1.9.0 / 1.10.0 as labelled, and
+      SKSurrogate 0.8.2 from PyPI, on <code>load_breast_cancer</code> (569 × 30) with
+      <code>RandomForestClassifier()</code> and stratified 5-fold CV. The wider study this belongs
+      to — 630 cells, six datasets, seven seeds, raw runs archived — is
+      <a href="../honest-benchmark/">the honest benchmark</a>, with its data at
+      <a href="https://doi.org/10.5281/zenodo.23629024">doi.org/10.5281/zenodo.23629024</a>.</p>
+    <p><em>Disclosure: I maintain SKSurrogate, the package in option 3 above. Sections 1, 2 and the version
+      boundary are measurements of scikit-optimize and scikit-learn, not of my package's merits,
+      and the measured section says where the difference is noise.</em></p>
+  </div>
+</main>
+
+<footer class="subfooter">
+  <div>
+    <h5>Project</h5>
+    <ul>
+      <li><a href="https://github.com/mghasemi/sksurrogate" target="_blank" rel="noopener">GitHub ↗</a></li>
+      <li><a href="https://pypi.org/project/sksurrogate/" target="_blank" rel="noopener">PyPI ↗</a></li>
+      <li><a href="https://sksurrogate.readthedocs.io/en/stable/" target="_blank" rel="noopener">Documentation ↗</a></li>
+      <li><a href="https://github.com/mghasemi/sksurrogate/blob/master/CHANGELOG.rst" target="_blank" rel="noopener">Changelog ↗</a></li>
+    </ul>
+  </div>
+  <div>
+    <h5>Site</h5>
+    <ul>
+      <li><a href="../../quickstart/">Quickstart</a></li>
+      <li><a href="../../benchmarks/">Benchmarks</a></li>
+      <li><a href="../../concepts/">Concepts</a></li>
+      <li><a href="../../blog/">Blog</a></li>
+      <li><a href="../../videos/">Videos</a></li>
+      <li><a href="../../faq/">FAQ</a></li>
+      <li><a href="../../cite/">Citation</a></li>
+      <li><a href="../../about/">About</a></li>
+      <li><a href="../../roadmap/">Roadmap</a></li>
+      <li><a href="../../contact/">Contact</a></li>
+    </ul>
+  </div>
+  <div>
+    <h5>Maintainer</h5>
+    <ul>
+      <li><a href="https://mghasemi.net" target="_blank" rel="noopener">mghasemi.net ↗</a></li>
+      <li><a href="mailto:mehdi.ghasemi@gmail.com">mehdi.ghasemi@gmail.com</a></li>
+      <li><a href="https://orcid.org/0000-0002-9551-1780" target="_blank" rel="noopener">ORCID ↗</a></li>
+    </ul>
+  </div>
+</footer>
+<div class="subfootline">
+  <span>© 2019–2026 Mehdi Ghasemi · MIT licence</span>
+  <span>sksurrogate v0.8.2 · scikit-learn-native</span>
+</div>
+</body>
+</html>
