@@ -1,4 +1,4 @@
-|CI| |Doc| |Licence|
+|CI| |Doc| |PyPI| |DOI| |Licence|
 
 |Logo|
 
@@ -12,6 +12,37 @@ surrogate response surface built on ``scikit-learn``. The tuner is a ``BaseSearc
 subclass, so it plugs into existing scikit-learn code with the same ``fit``/``predict``
 contract as ``GridSearchCV``, ``RandomizedSearchCV``, or ``BayesSearchCV`` — no new estimator
 API, no framework lock-in.
+
+.. image:: ./docs/images/readme-hero.png
+   :alt: SKSurrogate reaches within 1% of its own final best in a median of 6 evaluations, against 11-17 for every other arm, at identical final accuracy.
+   :target: https://sksurrogate.com/blog/honest-benchmark/
+   :width: 100%
+
+Install
+-------
+::
+
+    pip install sksurrogate
+
+A six-line search — verified against the 0.8.2 wheel with scikit-learn 1.10: 40 evaluations,
+9.7 s on a Ryzen 9 9950X, ``best_score_ = 0.9649``::
+
+    from sklearn.datasets import load_breast_cancer
+    from sklearn.ensemble import RandomForestClassifier
+    from SKSurrogate import SurrogateRandomCV
+
+    X, y = load_breast_cancer(return_X_y=True)
+    search = SurrogateRandomCV(
+        RandomForestClassifier(),
+        params={"n_estimators": [100, 300], "max_depth": [None, 4, 8]},
+        cv=5, max_iter=40, random_state=0,
+    ).fit(X, y)
+
+    search.best_score_   # 0.964897
+    search.best_params_  # {'n_estimators': 100, 'max_depth': 8}
+
+If it saves you an afternoon, a star helps other people find it — for a one-maintainer
+project that is the whole marketing budget.
 
 Why not Optuna / vanilla BO?
 ----------------------------
@@ -420,5 +451,11 @@ MIT License
 .. |Doc| image:: https://readthedocs.org/projects/sksurrogate/badge/?version=latest
     :target: https://sksurrogate.readthedocs.io/en/latest/?badge=latest
     :alt: Documentation Status
+.. |PyPI| image:: https://img.shields.io/pypi/v/sksurrogate
+    :target: https://pypi.org/project/sksurrogate/
+    :alt: PyPI
+.. |DOI| image:: https://zenodo.org/badge/DOI/10.5281/zenodo.23325032.svg
+    :target: https://doi.org/10.5281/zenodo.23325032
+    :alt: DOI
 .. |Licence| image:: https://img.shields.io/badge/license-MIT-blue.svg
    :target: https://github.com/mghasemi/sksurrogate/blob/master/LICENSE
