@@ -445,7 +445,9 @@ MIT License
     OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
     SOFTWARE.
 
-.. |Logo| image:: ./docs/images/funnel.png
+.. |Logo| image:: ./docs/images/mark.png
+    :width: 180px
+    :alt: SKSurrogate mark
 .. |CI| image:: https://github.com/mghasemi/sksurrogate/actions/workflows/ci.yml/badge.svg?branch=master
     :target: https://github.com/mghasemi/sksurrogate/actions/workflows/ci.yml
 .. |Doc| image:: https://readthedocs.org/projects/sksurrogate/badge/?version=latest
