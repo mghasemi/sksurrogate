@@ -16,6 +16,7 @@
 ## Site
 - [Product page](https://sksurrogate.com/)
 - [Quickstart](https://sksurrogate.com/quickstart/)
+- [Demo: three executed notebooks](https://sksurrogate.com/demo/) — the shipped end-to-end notebooks run top to bottom, with their figures and compiled reports
 - [Agents and MCP](https://sksurrogate.com/agents/) — the optional MCP server: 30 tools over a running control plane, per-user API key, same audit trail
 - [Honest benchmark (data)](https://sksurrogate.com/benchmarks/) · [benchmark post](https://sksurrogate.com/blog/honest-benchmark/)
 - [SKSurrogate 0.8.2: what ships, what it does not, and how to check](https://sksurrogate.com/blog/release-0-8-2/) — the honest limit table and the commands that verify it

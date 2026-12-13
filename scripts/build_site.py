@@ -23,6 +23,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 NAV = [
     ("/", "Product", False),
+    ("/demo/", "Demo", False),
     ("/benchmarks/", "Benchmarks", False),
     ("/concepts/", "Concepts", False),
     ("/quickstart/", "Quickstart", False),
@@ -46,6 +47,7 @@ FOOTER = [
     ]),
     ("Site", [
         ("/quickstart/", "Quickstart", False),
+        ("/demo/", "Demo (executed notebooks)", False),
         ("/agents/", "Agents (MCP)", False),
         ("/benchmarks/", "Benchmarks", False),
     ("/concepts/", "Concepts", False),

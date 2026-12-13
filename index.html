@@ -22,7 +22,7 @@
 <link rel="icon" href="assets/mark.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <link rel="preload" href="assets/fonts/inter-var-latin.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="assets/site.css?v=fe4d8d60">
+<link rel="stylesheet" href="assets/site.css?v=eb0e856f">
 <script type="application/ld+json">
 {
   "@context": "https://schema.org",
@@ -498,10 +498,13 @@ search.best_params_, search.best_score_</pre>
       <!-- Docker line verified against docs/controlplane.rst (compose profile prod → UI+API on :8013) -->
 <pre class="codeblock"><span class="p">$</span> docker compose --profile prod up -d
 <span class="c"># or from a source checkout — control-plane UI + API on http://localhost:8013, API key optional</span></pre>
-      <!-- Three end-to-end example notebooks (classification · regression · time series) live in docs/notebooks.rst; they are master-only as of 2026-11-26, so link to the RTD page rather than labelling them part of the current release. -->
+      <!-- Chips point at what exists now: demo/ carries the three example notebooks executed
+           inside the lab image (2026-12-13) with their figures and reports, and /videos/ holds
+           five walkthroughs. The "2-minute demo video — at launch" chip was a launch promise
+           that the published video library has since superseded. -->
       <div class="atlaunch">
-        <a class="atchip" href="https://sksurrogate.readthedocs.io/en/stable/notebooks.html" target="_blank" rel="noopener"><span>3 end-to-end example notebooks</span><i>classification · regression · time series ↗</i></a>
-        <div class="atchip"><span>2-minute demo video</span><i>at launch</i></div>
+        <a class="atchip" href="demo/"><span>3 executed example notebooks</span><i>classification · regression · time series ↗</i></a>
+        <a class="atchip" href="videos/"><span>Walkthroughs</span><i>5 videos · control plane + methods ↗</i></a>
       </div>
       <div style="display:flex;gap:26px;margin-top:24px">
         <a class="doc-link" href="https://sksurrogate.readthedocs.io/en/stable/intro.html" target="_blank" rel="noopener">Read the docs ↗</a>
@@ -537,6 +540,7 @@ search.best_params_, search.best_score_</pre>
     <li><a href="https://sksurrogate.readthedocs.io/en/stable/controlplane.html" target="_blank" rel="noopener">Control plane ↗</a></li>
     <li><a href="https://sksurrogate.readthedocs.io/en/stable/notebooks.html" target="_blank" rel="noopener">Example notebooks ↗</a></li>
     <li><a href="quickstart/">Quickstart</a></li>
+    <li><a href="demo/">Demo — executed notebooks</a></li>
     <li><a href="concepts/">Concepts</a></li>
     <li><a href="blog/">Blog</a></li>
     <li><a href="blog/honest-benchmark/">Honest benchmark post</a></li>

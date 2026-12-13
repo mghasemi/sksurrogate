@@ -345,3 +345,27 @@ iframe.video-embed{display:block;width:100%;max-width:860px;aspect-ratio:16/9;bo
   .prose{max-width:none}
   .prose pre{font-size:11.5px}
 }
+
+/* demo page --------------------------------------------------------------- */
+/* Three executed-notebook cards. The thumbnails are the PNGs those runs wrote
+   to <task>-report/, downscaled to 1000 px and served as webp; they sit on a
+   white plate because a matplotlib export assumes a light background. */
+.demogrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px;margin:38px 0 0}
+.democard{background:var(--panel);border:1px solid var(--line);border-radius:12px;
+  display:flex;flex-direction:column;overflow:hidden;transition:border-color .15s}
+.democard:hover{border-color:var(--line2)}
+.democard .head{padding:22px 22px 18px}
+.democard .k{font-family:"Fira Mono",monospace;font-size:10.5px;letter-spacing:.14em;
+  text-transform:uppercase;color:var(--ember);margin-bottom:8px}
+.democard h3{font-weight:600;font-size:16px;margin:0 0 8px;letter-spacing:-.01em}
+.democard p{color:var(--dim);font-size:13.5px;line-height:1.6;margin:0}
+.democard .thumb{background:#fff;border-top:1px solid var(--line);border-bottom:1px solid var(--line);
+  display:flex;align-items:center;margin-top:auto}
+.democard .thumb img{width:100%;height:auto;display:block}
+.democard .go{display:flex;justify-content:space-between;gap:12px;padding:14px 22px;
+  font-family:"Fira Mono",monospace;font-size:11px;letter-spacing:.08em;text-transform:uppercase}
+.democard .go a{color:var(--dim)}
+.democard .go a:hover{color:var(--ink)}
+.prose .nbdim{color:var(--faint);font-size:12.5px}
+.doclinkrow{display:flex;flex-wrap:wrap;gap:26px;margin-top:26px}
+@media (max-width:900px){.demogrid{grid-template-columns:1fr}}

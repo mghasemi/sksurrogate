@@ -49,6 +49,13 @@ def pages():
     for p in glob.glob(os.path.join(ROOT, "**", "*.html"), recursive=True):
         if ".git" in p or "/scripts/" in p:
             continue
+        # demo/notebooks/ holds nbconvert's export of an executed notebook: a
+        # third-party rendering with its own <head> (no canonical, no OG data) and
+        # its own stylesheet, which must not be edited. /demo/index.html is audited
+        # like any other page; the exports are covered by the "demo notebook
+        # exports" check below instead.
+        if "/demo/notebooks/" in p:
+            continue
         out.append(p)
     return sorted(out)
 
@@ -342,10 +349,35 @@ def main():
     lazy_ok = sum(1 for t in img_tags if 'loading="lazy"' in t)
     check("below-the-fold images are lazy", lazy_ok >= len(img_tags) - 1,
           "%d of %d lazy" % (lazy_ok, len(img_tags)))
-    webps = sorted(glob.glob(os.path.join(ROOT, "assets", "*.webp")))
+    webps = sorted(glob.glob(os.path.join(ROOT, "assets", "*.webp"))) + \
+        sorted(glob.glob(os.path.join(ROOT, "assets", "*", "*.webp")))
     total = sum(os.path.getsize(w) for w in webps)
-    check("image payload < 350 KB", total < 350 * 1024, "%.0f KB over %d webp files"
+    # 350 KB until the demo page added three chart exports (downscaled to 1000 px,
+    # ~87 KB together) under assets/demo/. Raise this deliberately, with the reason,
+    # rather than moving the new files outside the glob.
+    check("image payload < 500 KB", total < 500 * 1024, "%.0f KB over %d webp files"
           % (total / 1024, len(webps)))
+
+    # ---- 7b. demo notebook exports -------------------------------------
+    # The pages under demo/notebooks/ are skipped by pages() above, so the one
+    # thing that matters about them — that they are a rendered notebook carrying
+    # its own output — is asserted here instead.
+    exports = (("01-classification.html", 10), ("02-regression.html", 10),
+               ("03-forecasting.html", 6))
+    bad_exports = []
+    for name, min_figs in exports:
+        path = os.path.join(ROOT, "demo", "notebooks", name)
+        if not os.path.exists(path):
+            bad_exports.append(name + ": missing")
+            continue
+        s = open(path, encoding="utf-8").read()
+        figs = s.count("<img")
+        if "jp-Notebook" not in s or "jp-OutputArea" not in s:
+            bad_exports.append(name + ": not a notebook export")
+        elif figs < min_figs:
+            bad_exports.append("%s: %d figures (expected >= %d)" % (name, figs, min_figs))
+    check("demo notebook exports carry their executed figures", not bad_exports,
+          "; ".join(bad_exports))
 
     # ---- 8. og card ---------------------------------------------------
     card = os.path.join(ROOT, "assets", "og-card.png")

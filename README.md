@@ -18,6 +18,7 @@ branch at the branch root by GitHub Pages.
 |---|---|---|
 | `index.html` | Product homepage (`#product` … `#qs`). Copy is frozen — do not edit. | no |
 | `quickstart/` | Five-minute path: pip install, `SurrogateRandomCV`, `AML`, links to the guides | yes |
+| `demo/` | Three end-to-end notebooks executed in the `sksurrogate-lab` image, with their figures, their metrics table and the compiled reports | yes; `demo/notebooks/*.html` and `demo/reports/*.pdf` are run artifacts, never hand-edited |
 | `agents/` | The optional MCP server: install + client config, the 30-tool catalog by stage, the snapshot guardrail, what it does not do | yes |
 | `benchmarks/` | Citable benchmark page: arms table + B=30 results + caveat + DOIs | yes |
 | `blog/` | Post index | yes |
@@ -62,7 +63,7 @@ branch at the branch root by GitHub Pages.
 python scripts/build_site.py        # regenerate the generated pages + sitemap.xml
 python scripts/make_llms_full.py    # regenerate llms-full.txt from index.html
 python scripts/make_og_card.py      # regenerate assets/og-card.png (1200x630)
-python scripts/site_audit.py        # 41 checks, PASS/FAIL, non-zero exit on failure
+python scripts/site_audit.py        # 42 checks, PASS/FAIL, non-zero exit on failure
 python scripts/site_audit.py --live # + HEAD-check the published URLs
 ```
 
@@ -82,7 +83,7 @@ an over-reported `lastmod` is how a sitemap teaches Google to ignore the field.
 
 Two checks need a rendering engine and are done in a browser instead:
 
-- **390 px overflow:** `document.documentElement.scrollWidth === clientWidth` on all 16 pages
+- **390 px overflow:** `document.documentElement.scrollWidth === clientWidth` on all 17 pages
   (verified at 390 and 360 px, 2026-11-18 — the earlier count of 12 predates `/videos/`, the four
   concept pages and `/vs-optuna/`). Wide tables and `<pre>` blocks stay inside their scroll
   wrappers, so the document itself never overflows. Re-checked 2026-12-13 on `/agents/`, `/` and
@@ -95,12 +96,41 @@ Two checks need a rendering engine and are done in a browser instead:
 Both rendering-dependent checks were re-run by serving this branch tree locally and driving a real
 browser (the site is identical to what Pages serves, so the same bytes are measured either way).
 
+## Regenerating `/demo/`
+
+The three notebook pages are nbconvert output, not site markup. Re-run them from the lab image —
+never by hand-editing `demo/notebooks/`:
+
+```bash
+# in the container that has the image, with the notebooks already seeded at /work/examples/notebooks
+docker exec -u sksurrogate -e PYTHONPATH=/app -e MPLBACKEND=Agg -e IPYTHONDIR=/work/exports/ipy \
+  -w /work/exports/src sksurrogate-lab-jupyter \
+  /opt/venv/bin/jupyter nbconvert --to html --execute \
+  --ExecutePreprocessor.timeout=3600 --output-dir /work/exports/v2 02_regression_end_to_end.ipynb
+```
+
+The notebooks came from a tree with the `show()` fix (0.9.0 changelog, "Example notebooks"):
+they save a figure and display the PNG they wrote, so a headless run renders plots. On an older
+revision the same command needs `-e IPYTHONDIR=…` pointing at a profile whose `startup/` gives
+`matplotlib.figure.Figure` a `_repr_png_`, or the export ships `<Figure size …>` where a plot
+belongs. Then copy the three exports to `demo/notebooks/`, the `report.pdf` files to
+`demo/reports/`, and re-transcribe the numbers on `/demo/` from each `analysis-metadata.json` —
+the page quotes them, so a re-run and a page edit belong in one commit.
+
+`site_audit.py` skips `demo/notebooks/` (third-party rendering, no site head) and instead asserts
+that each export exists and still carries its executed figures. The card thumbnails live in
+`assets/demo/` and count toward the image-payload budget, which is 500 KB rather than 350 KB for
+that reason.
+
 Read the Docs serves every page this site links: all 14 were HEAD-checked 200 on 2026-11-18
 (including `walkthrough`, `experiment-design`, `research-projects`, `inference` and
 `auth-and-sharing`, which the previous note listed as 404s).
 
 ## Known gaps (owner/advisor input needed)
 
+- **Picture weights.** `/demo/notebooks/*.html` are 2.6–3.5 MB each: the figures are embedded PNGs
+  at the resolution the runs wrote them, which is the point (they are the report artifacts), but it
+  rules out previewing all three on a slow connection at once.
 - `vs-optuna/` is a `noindex` shell: the head-to-head copy is still pending.
 - Concept-page copy was drafted from `readme.rst`, `docs/surrogate.rst`, `docs/mltrace.rst` and the
   benchmark post, then reviewed by the owner before it shipped; new claims need the same treatment.

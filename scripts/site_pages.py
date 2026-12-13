@@ -1344,10 +1344,160 @@ pytest tests/test_mcp_server.py tests/test_mcp_snapshot_drift.py</code></pre>
       </div>''' % (crumb(rel, "agents"), L(rel, "/quickstart/"))
 
 
+# ----------------------------------------------------------------------- demo
+def demo(rel):
+    """The executed-notebook demo page.
+
+    Every number below is transcribed from the ``analysis-metadata.json`` the
+    notebook writes beside itself (and from ``candidates.csv`` / ``ranking.csv``
+    for the forecasting run), not from a separate experiment. The pages under
+    ``demo/notebooks/`` are the nbconvert HTML of the same run. Re-run the
+    notebooks and re-transcribe before changing a figure here.
+    """
+    body = r'''@CRUMB@
+      <h1>See it run</h1>
+      <p class="lede">The three end-to-end notebooks the package ships, executed from top to
+        bottom inside the <code>sksurrogate-lab</code> image on 13 December 2026. The tables,
+        the figures and the printed search audit behind these cards are output from that run.
+        No sign-up and no server to keep alive: each is a static HTML export of the executed
+        notebook, so it is the same on the thousandth visit as on the first.</p>
+      <p class="chiprow"><span class="chip">SEED = 7</span>
+        <span class="chip">synthetic data, offline</span>
+        <span class="chip">SKSurrogate 0.8.2</span>
+        <span class="chip">Python 3.12</span>
+        <span class="chip">seconds of fitting, not hours</span></p>
+
+      <div class="demogrid">
+        <div class="democard">
+          <div class="head">
+            <div class="k">01 &middot; classification</div>
+            <h3>Rare-event churn</h3>
+            <p>900 rows, 17 features, 12&nbsp;% positives. Leakage checks and MAR imputation
+              first, then a 24-evaluation bounded pipeline search scored by ROC AUC rather
+              than accuracy &mdash; at 12&nbsp;% positives a constant &ldquo;no churn&rdquo;
+              rule already scores 88&nbsp;% accuracy.</p>
+          </div>
+          <div class="thumb"><img src="@ASSETS@demo/search-trace.webp"
+            alt="Best-so-far trace of the bounded pipeline search" width="1000" height="329"
+            loading="lazy"></div>
+          <div class="go"><a href="notebooks/01-classification.html">Executed notebook &nearr;</a>
+            <a href="reports/classification-report.pdf">report.pdf</a></div>
+        </div>
+
+        <div class="democard">
+          <div class="head">
+            <div class="k">02 &middot; regression</div>
+            <h3>Building energy intensity</h3>
+            <p>1,000 rows, 12 features, a non-linear response and multiplicative noise.
+              Split conformal intervals at &alpha;&nbsp;=&nbsp;0.1, with the fit and the
+              calibration split kept disjoint, then a coverage check on 300 rows the model
+              never saw.</p>
+          </div>
+          <div class="thumb"><img src="@ASSETS@demo/prediction-intervals.webp"
+            alt="Held-out observations with 90 % split-conformal prediction intervals"
+            width="1000" height="344" loading="lazy"></div>
+          <div class="go"><a href="notebooks/02-regression.html">Executed notebook &nearr;</a>
+            <a href="reports/regression-report.pdf">report.pdf</a></div>
+        </div>
+
+        <div class="democard">
+          <div class="head">
+            <div class="k">03 &middot; time series</div>
+            <h3>Daily demand, 7-day horizon</h3>
+            <p>1,095 days of demand with trend, weekly and annual seasonality and promotions,
+              rebuilt into a 1,032-row design matrix. Three candidate models, five baselines,
+              one walk-forward backtest of 70 scored origins.</p>
+          </div>
+          <div class="thumb"><img src="@ASSETS@demo/backtest-fan.webp"
+            alt="Walk-forward backtest with 90 % prediction intervals" width="1000" height="591"
+            loading="lazy"></div>
+          <div class="go"><a href="notebooks/03-forecasting.html">Executed notebook &nearr;</a>
+            <a href="reports/forecasting-report.pdf">report.pdf</a></div>
+        </div>
+      </div>
+
+      <div class="prose">
+        <h2>What came back</h2>
+        <p>Each notebook spends a small, stated budget and then reports the number that
+          matters &mdash; not the score the search optimised, but the estimate on data the
+          selection never saw. Four columns, all from the run behind these pages.</p>
+        <table>
+          <thead><tr><th>notebook</th><th>budget spent</th>
+            <th>estimate on unseen data</th><th>the second axis</th></tr></thead>
+          <tbody>
+            <tr><td>01 classification</td>
+              <td>24 evaluations, ~5 s</td>
+              <td>nested CV ROC AUC 0.927<br><span class="nbdim">95&nbsp;% CI
+                0.921&ndash;0.933 over 2 repeats; held-out 0.957 on 270 rows</span></td>
+              <td>average precision 0.718<br><span class="nbdim">against 0.119 for the
+                majority-class rule</span></td></tr>
+            <tr><td>02 regression</td>
+              <td>24 evaluations, ~6 s</td>
+              <td>nested CV R&sup2; 0.768<br><span class="nbdim">95&nbsp;% CI
+                0.762&ndash;0.773; held-out R&sup2; 0.805, MAE 9.06</span></td>
+              <td>90&nbsp;% conformal intervals<br><span class="nbdim">cover 0.907 of 300
+                held-out rows against a 0.90 target</span></td></tr>
+            <tr><td>03 forecasting</td>
+              <td>3 candidates, 1 backtest</td>
+              <td>walk-forward MASE 0.763<br><span class="nbdim">ridge, over 70 scored
+                origins</span></td>
+              <td>90&nbsp;% intervals cover 0.929<br><span class="nbdim">65 of 70 origins;
+                Wilson interval 0.843&ndash;0.969</span></td></tr>
+          </tbody>
+        </table>
+        <p>The forecasting column is the honest one to read closely. Within the three
+          candidate models the simplest &mdash; ridge on lagged and calendar features &mdash;
+          wins on MASE (0.763) ahead of extra trees (0.856) and LightGBM (0.902), and all
+          three beat the seasonal-naive baseline (1.092). Coverage is the same story from the
+          other side: the intervals were calibrated on the walk-forward residuals, and 65 of
+          70 origins fall inside them.</p>
+
+        <h2>What the lab adds</h2>
+        <p>These notebooks talk to the Python API directly &mdash; no server, no browser. The
+          <code>sksurrogate-lab</code> image is the same code with the control plane on top:
+          one <code>/opt/venv</code> shared by the API and the Jupyter kernel, so
+          <code>import SKSurrogate</code> in a notebook is the module the UI is executing.
+          Projects, datasets, experiment jobs and registered model bundles are what the API
+          adds; the notebooks are the part that needs no infrastructure, which is why they are
+          the public demo. The appliance itself is deployed per machine and is not part of this
+          site.</p>
+      </div>
+
+      <div class="reproblock">
+        <div class="lab">How these pages were produced</div>
+        <pre class="codeblock"><span class="p">$</span> docker exec -w /work/examples/notebooks sksurrogate-lab-jupyter \
+      /opt/venv/bin/jupyter nbconvert --to html --execute \
+      --ExecutePreprocessor.timeout=3600 02_regression_end_to_end.ipynb
+<span class="c"># sksurrogate-lab:local · v0.8.2-22-g7250e41 · SKSurrogate 0.8.2 · Python 3.12.16</span>
+<span class="c"># notebooks: examples/notebooks/ as shipped on master (figures render headless)</span>
+<span class="c"># 2026-12-13, SEED=7, synthetic data (no network, no credentials)</span>
+<span class="c"># report.md / report.pdf / tables / figures land in &lt;task&gt;-report/ beside the notebook</span></pre>
+        <p>Nothing in the notebook was edited to make these pages: the HTML is nbconvert's
+          output for the file in <code>examples/notebooks/</code>, executed headless in the lab
+          image, with no kernel extension and no rendering hook. The PNGs on the cards are the
+          files those runs wrote to <code>classification-report/</code>,
+          <code>regression-report/</code> and <code>forecasting-report/</code>; the PDFs
+          beside each card are the reports compiled by the same run.</p>
+      </div>
+
+      <div class="doclinkrow">
+        <a class="doc-link" href="@REL@quickstart/">Run them yourself &mdash; quickstart &nearr;</a>
+        <a class="doc-link" href="@REL@videos/">Watch a walkthrough &nearr;</a>
+        <a class="doc-link" href="https://sksurrogate.readthedocs.io/en/stable/notebooks.html" target="_blank" rel="noopener">Notebook sources on the docs &nearr;</a>
+      </div>
+'''
+    return (body.replace("@CRUMB@", crumb(rel, "demo"))
+                .replace("@ASSETS@", rel + "assets/")
+                .replace("@REL@", rel or "./"))
+
+
 PAGES = [
     dict(path="quickstart", title="SKSurrogate in five minutes — SKSurrogate",
          desc="Install SKSurrogate, run a surrogate-guided search over an SVM's hyperparameters, and switch to automatic pipeline design with AML — from the project readme.",
          body=quickstart, name="SKSurrogate in five minutes"),
+    dict(path="demo", title="See it run: three executed notebooks — SKSurrogate",
+         desc="The three end-to-end SKSurrogate notebooks executed with their real output: a 24-evaluation pipeline search on rare-event churn, 90 % conformal intervals with a coverage check, and a walk-forward backtest of daily demand.",
+         body=demo, name="See it run: three executed notebooks", ogtype="website"),
     dict(path="agents", title="Drive SKSurrogate from an agent (MCP) — SKSurrogate",
          desc="The optional MCP server for SKSurrogate: 30 tools over a running control plane, per-user API-key authentication, the same audit trail as manual API calls, and an OpenAPI snapshot that stops an agent reaching a route that no longer exists.",
          body=agents, name="Drive SKSurrogate from an agent (MCP)"),
