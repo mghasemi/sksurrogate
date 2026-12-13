@@ -11,7 +11,8 @@ SKSurrogate
 surrogate response surface built on ``scikit-learn``. The tuner is a ``BaseSearchCV``
 subclass, so it plugs into existing scikit-learn code with the same ``fit``/``predict``
 contract as ``GridSearchCV``, ``RandomizedSearchCV``, or ``BayesSearchCV`` — no new estimator
-API, no framework lock-in.
+API, no framework lock-in, and an optional MCP server if you would rather an agent drove the
+control plane.
 
 .. image:: ./docs/images/readme-hero.png
    :alt: SKSurrogate reaches within 1% of its own final best in a median of 6 evaluations, against 11-17 for every other arm, at identical final accuracy.
@@ -153,6 +154,34 @@ least-squares, a random search over the task's metric, or Caruana greedy selecti
 whole procedure can be re-priced by an **honest nested estimate** that refits the members, the
 calibration and the weight search inside every outer fold. See the
 `combining-models guide <https://sksurrogate.readthedocs.io/en/latest/ensembles.html>`_.
+
+Drive it from an agent (MCP)
+----------------------------
+Drive it from the UI, the API, or any MCP client — the audit trail is identical either way::
+
+    pip install "sksurrogate[mcp]"                      # httpx + the MCP Python SDK
+    SKSURROGATE_API_URL=http://localhost:8013 \
+    SKSURROGATE_API_KEY=sk-... sksurrogate-mcp          # MCP over stdio
+
+Anything a next-tool-call timeout would cut off is handled inside the server: ``job_wait`` polls
+the job for you (up to 900 s) and streams its progress back as MCP progress notifications —
+trial count, phase and best score so far — instead of making the agent poll per turn. Submitting
+a second live job of the same kind is refused, naming the job already running.
+
+The catalog is 29 curated tools grouped by workflow stage — data, experiments and jobs,
+analysis, lifecycle, research records — plus one escape hatch (30 in all). ``api_request``
+reaches the full control plane without tool sprawl, validated against an embedded OpenAPI
+snapshot; ``tests/test_mcp_snapshot_drift.py`` fails the build when that snapshot and the live
+API disagree, so an agent cannot be pointed at a route that no longer exists. Expected failures
+come back as structured payloads (``{"error": ..., "status_code": 409}``) rather than raised
+exceptions, which is what a tool-calling agent can act on.
+
+The server is a **client** of a running deployment: it makes zero changes to ``SKSurrogate/`` or
+``api/``, and its SDK lives in the ``[mcp]`` extra so the base install and the container images
+stay free of it. It authenticates with a per-user API key, never an admin session, so every tool
+call lands in the audit trail under that key's owner and carries no permissions of its own. See
+the `MCP chapter <https://sksurrogate.readthedocs.io/en/latest/mcp-server.html>`_ for the client
+configs, the security notes and the full tool catalog.
 
 Quick start
 -----------
