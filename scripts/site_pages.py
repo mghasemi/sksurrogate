@@ -400,7 +400,7 @@ def contact(rel):
         hosted service — there is no sales team and no support desk.</p>
       <div class="prose">
         <p style="font-size:17px;color:var(--ink)">Email:
-          <a href="mailto:mehdi.ghasemi@gmail.com">mehdi.ghasemi@gmail.com</a></p>
+          <a href="mailto:info@sksurrogate.com">info@sksurrogate.com</a></p>
 
         <h2>Bug reports</h2>
         <p>Use the <a href="https://github.com/mghasemi/sksurrogate/issues" target="_blank" rel="noopener">GitHub
@@ -428,7 +428,7 @@ def contact(rel):
 
         <h2>Security</h2>
         <p>Do not open a public issue for a security problem. Email
-          <a href="mailto:mehdi.ghasemi@gmail.com?subject=%%5Bsecurity%%5D%%20sksurrogate">mehdi.ghasemi@gmail.com</a>
+          <a href="mailto:info@sksurrogate.com?subject=%%5Bsecurity%%5D%%20sksurrogate">info@sksurrogate.com</a>
           with a subject line beginning <code>[security]</code>, including the affected version, the
           impact, and a reproduction if one exists.</p>
 

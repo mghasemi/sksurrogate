@@ -61,7 +61,7 @@ FOOTER = [
     ]),
     ("Maintainer", [
         ("https://mghasemi.net", "mghasemi.net \u2197", True),
-        ("mailto:mehdi.ghasemi@gmail.com", "mehdi.ghasemi@gmail.com", False),
+        ("mailto:info@sksurrogate.com", "info@sksurrogate.com", False),
         ("https://orcid.org/0000-0002-9551-1780", "ORCID \u2197", True),
     ]),
 ]
