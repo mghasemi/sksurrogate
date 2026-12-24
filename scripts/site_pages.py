@@ -1542,8 +1542,8 @@ def hesurrogate(rel):
           <thead><tr><th>mode</th><th>what it is</th><th>what it is not</th></tr></thead>
           <tbody>
             <tr><td><code>fhe="disable"</code> / <code>predict_clear</code></td>
-              <td>the unquantised model in plaintext</td>
-              <td>not what the server computes</td></tr>
+              <td>the quantised graph executed with FHE disabled</td>
+              <td>not the unquantised float reference (<code>predict_float</code>), and not what the server computes</td></tr>
             <tr><td><code>fhe="simulate"</code> / <code>predict_simulate</code></td>
               <td>the compiled circuit replayed without encryption</td>
               <td>not an encrypted execution, and its agreement with one is not guaranteed</td></tr>
