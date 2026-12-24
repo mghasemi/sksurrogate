@@ -32,6 +32,7 @@ NAV = [
     ("/faq/", "FAQ", False),
     ("/cite/", "Cite", False),
     ("/about/", "About", False),
+    ("/hesurrogate/", "HESurrogate", False),
     ("https://sksurrogate.readthedocs.io/en/stable/intro.html", "Docs \u2197", True),
     ("https://github.com/mghasemi/sksurrogate", "GitHub \u2197", True),
 ]
@@ -46,6 +47,7 @@ FOOTER = [
          "Listed in awesome-machine-learning \u2197", True),
     ]),
     ("Site", [
+        ("/hesurrogate/", "HESurrogate (FHE-aware AutoML)", False),
         ("/quickstart/", "Quickstart", False),
         ("/demo/", "Demo (executed notebooks)", False),
         ("/agents/", "Agents (MCP)", False),
@@ -74,26 +76,26 @@ HEADER_TPL = """<!doctype html>
 <title>{title}</title>
 <meta name="description" content="{desc}">
 {robots}<link rel="canonical" href="{site}{path}">
-<meta property="og:site_name" content="SKSurrogate">
+<meta property="og:site_name" content="{site_name}">
 <meta property="og:locale" content="en_US">
 <meta property="og:type" content="{ogtype}">
 <meta property="og:url" content="{site}{path}">
 <meta property="og:title" content="{title}">
 <meta property="og:description" content="{desc}">
-<meta property="og:image" content="{site}/assets/og-card.png">
-<meta property="og:image:width" content="1200">
-<meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="SKSurrogate — from raw dataset to deployed, drift-monitored model. MIT, pip install sksurrogate.">
+<meta property="og:image" content="{og_image}">
+<meta property="og:image:width" content="{og_image_w}">
+<meta property="og:image:height" content="{og_image_h}">
+<meta property="og:image:alt" content="{og_image_alt}">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:image" content="{site}/assets/og-card.png">
-<link rel="icon" href="{rel}assets/mark.svg" type="image/svg+xml">
+<meta name="twitter:image" content="{og_image}">
+<link rel="icon" href="{favicon}" type="image/svg+xml">
 <link rel="apple-touch-icon" href="{rel}icons/icon-180.png">
 <link rel="stylesheet" href="{rel}assets/site.css?v={cssv}">
 {jsonld}</head>
 <body class="sub">
 
 <header class="topbar">
-  <a class="brand" href="{rel}"><img src="{rel}assets/mark.svg" alt="">SKSurrogate</a>
+  <a class="brand" href="{brand_href}"><img src="{logo_mark}" alt="">{brand_name}</a>
   <nav>
 {nav}
   </nav>
@@ -108,7 +110,7 @@ HEADER_TPL = """<!doctype html>
 </footer>
 <div class="subfootline">
   <span>© 2019–2026 Mehdi Ghasemi · MIT licence</span>
-  <span>sksurrogate v0.8.2 · scikit-learn-native</span>
+  <span>{footer_version}</span>
 </div>
 {scripts}</body>
 </html>
@@ -159,14 +161,45 @@ def css_version():
         return hashlib.md5(fh.read()).hexdigest()[:8]
 
 
+# Defaults for the per-page head/brand overrides. Every value below is the
+# SKSurrogate value the template used to hard-code; only a page that passes an
+# override (currently /hesurrogate/) renders a different identity.
+PAGE_DEFAULTS = dict(
+    og_image="/assets/og-card.png",
+    og_image_w=1200,
+    og_image_h=630,
+    og_image_alt="SKSurrogate — from raw dataset to deployed, drift-monitored model. MIT, pip install sksurrogate.",
+    site_name="SKSurrogate",
+    favicon="assets/mark.svg",
+    logo_mark="assets/mark.svg",
+    brand_name="SKSurrogate",
+    brand_href=None,
+    footer_version="sksurrogate v0.8.2 · scikit-learn-native",
+)
+
+
 def write_page(path, title, desc, body_fn, ogtype="article", jsonld="",
-               noindex=False, scripts=""):
+               noindex=False, scripts="", **overrides):
+    opts = dict(PAGE_DEFAULTS)
+    unknown = set(overrides) - set(opts)
+    if unknown:
+        raise TypeError("unknown per-page override(s): %s" % ", ".join(sorted(unknown)))
+    opts.update(overrides)
     rel = rel_for(path)
+    og_image = opts["og_image"]
+    if og_image.startswith("/"):
+        og_image = SITE + og_image
     html = HEADER_TPL.format(
         title=title, desc=desc, site=SITE, path=path, rel=rel, ogtype=ogtype,
         robots=('<meta name="robots" content="noindex">\n' if noindex else ""),
         jsonld=jsonld, nav=nav_html(rel), footer=footer_html(rel),
-        body=body_fn(rel), scripts=scripts, cssv=css_version())
+        body=body_fn(rel), scripts=scripts, cssv=css_version(),
+        og_image=og_image, og_image_w=opts["og_image_w"], og_image_h=opts["og_image_h"],
+        og_image_alt=opts["og_image_alt"], site_name=opts["site_name"],
+        favicon=rel + opts["favicon"], logo_mark=rel + opts["logo_mark"],
+        brand_name=opts["brand_name"],
+        brand_href=(rel or "./") if opts["brand_href"] is None else opts["brand_href"],
+        footer_version=opts["footer_version"])
     out_dir = os.path.join(ROOT, path.strip("/"))
     os.makedirs(out_dir, exist_ok=True)
     target = os.path.join(out_dir, "index.html")
@@ -219,9 +252,11 @@ def main():
             jsonld = page["jsonld"]()
         else:
             jsonld = webpage_jsonld(url_path, page["name"])
+        overrides = {k: page[k] for k in PAGE_DEFAULTS if k in page}
         target = write_page(url_path, page["title"], page["desc"], page["body"],
                             ogtype=page.get("ogtype", "article"), jsonld=jsonld,
-                            noindex=noindex, scripts=page.get("scripts", ""))
+                            noindex=noindex, scripts=page.get("scripts", ""),
+                            **overrides)
         written.append((url_path, target, noindex))
         print("wrote", os.path.relpath(target, ROOT))
 

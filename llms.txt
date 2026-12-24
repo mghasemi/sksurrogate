@@ -25,6 +25,7 @@
 - [FAQ](https://sksurrogate.com/faq/)
 - [Videos](https://sksurrogate.com/videos/) — walkthroughs on the SKSurrogate channel (youtube.com/@sksurrogate)
 - [About](https://sksurrogate.com/about/) · [Citation page](https://sksurrogate.com/cite/)
+- [HESurrogate](https://sksurrogate.com/hesurrogate/) — FHE-aware analogue of SKSurrogate for Concrete ML: v0.1.0.dev0 (pre-release; source install, no PyPI) · https://github.com/mghasemi/HESurrogate · docs https://hesurrogate.readthedocs.io/en/latest/
 - [Source](https://github.com/mghasemi/sksurrogate)
 
 ## Install

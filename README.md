@@ -20,6 +20,7 @@ branch at the branch root by GitHub Pages.
 | `quickstart/` | Five-minute path: pip install, `SurrogateRandomCV`, `AML`, links to the guides | yes |
 | `demo/` | Three end-to-end notebooks executed in the `sksurrogate-lab` image, with their figures, their metrics table and the compiled reports | yes; `demo/notebooks/*.html` and `demo/reports/*.pdf` are run artifacts, never hand-edited |
 | `agents/` | The optional MCP server: install + client config, the 30-tool catalog by stage, the snapshot guardrail, what it does not do | yes |
+| `hesurrogate/` | **HESurrogate product page** — the FHE-aware sister project hosted under its own path on this domain (v0.1.0.dev0, pre-release, source install only). Per-page overrides supply its title/description, HESurrogate social card (1280×640), `og:site_name`, favicon, brand mark, crumb target and footer version; site nav/footer stay shared | yes; brand assets in `assets/hesurrogate/` |
 | `benchmarks/` | Citable benchmark page: arms table + B=30 results + caveat + DOIs | yes |
 | `blog/` | Post index | yes |
 | `blog/honest-benchmark/` | Long-form post; body lives in `scripts/sources/honest_benchmark_body.html` | body verbatim |
@@ -56,6 +57,12 @@ branch at the branch root by GitHub Pages.
    the *archived* software deposit (`10.5281/zenodo.23631823`), which is a v0.2.0 record.
 6. **Grid children need `min-width:0`** (see the `.hero>*, .rail>*` rule). Without it a wide `<pre>`
    or table expands the whole grid past the viewport — that is what broke 390 px before.
+7. **Per-page brand overrides live in the `PAGES` dict.** `write_page` accepts optional
+   `og_image`, `og_image_w`, `og_image_h`, `og_image_alt`, `site_name`, `favicon`, `logo_mark`,
+   `brand_name`, `brand_href` and `footer_version`; every default is the SKSurrogate value, so
+   existing pages render unchanged. Only `/hesurrogate/` overrides them (its OG card is the
+   HESurrogate 1280×640 `assets/hesurrogate/social-preview.png` and its favicon is the HESurrogate
+   mark); the homepage and other subpages keep `assets/og-card.png` (1200×630, audited).
 
 ## Scripts
 

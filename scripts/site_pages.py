@@ -1491,6 +1491,220 @@ def demo(rel):
                 .replace("@REL@", rel or "./"))
 
 
+# ----------------------------------------------------------------- hesurrogate
+def hesurrogate(rel):
+    """HESurrogate product page (sister project under sksurrogate.com).
+
+    Every claim and number is transcribed from the HESurrogate repository:
+    README.md, docs/index.md, docs/architecture.md,
+    docs/guides/installation.md and benchmarks/p8_suite.md. Version
+    0.1.0.dev0 is a pre-release with no PyPI release; re-check the repo before
+    editing any figure here.
+    """
+    body = r'''@CRUMB@
+      <h1>HESurrogate — FHE-aware AutoML for encrypted inference</h1>
+      <p class="lede">The plaintext search funnel crosses the FHE boundary and closes over the
+        point. HESurrogate keeps SKSurrogate's optimisation core and re-targets it at models
+        Concrete ML can compile to Fully Homomorphic Encryption circuits.</p>
+      <p class="chiprow"><span class="chip">MIT licence</span>
+        <span class="chip">v0.1.0.dev0 · pre-release</span>
+        <span class="chip">Python 3.11 · linux/amd64</span>
+        <span class="chip">Concrete ML 1.9.0</span></p>
+      <p class="mono" style="font-size:11px;color:var(--faint);letter-spacing:.06em">
+        Source install only — no PyPI release yet.</p>
+      <div class="doclinkrow">
+        <a class="doc-link" href="https://github.com/mghasemi/HESurrogate" target="_blank" rel="noopener">GitHub repository ↗</a>
+        <a class="doc-link" href="https://hesurrogate.readthedocs.io/en/latest/" target="_blank" rel="noopener">Documentation ↗</a>
+        <a class="doc-link" href="@HOME@">SKSurrogate ↗</a>
+      </div>
+
+      <div class="prose">
+        <h2>Why it is not <code>SKSurrogate</code> with another estimator</h2>
+        <p>FHE does not merely slow a model down; it changes what is computable. Quantisation is
+          not a rounding detail — inputs and weights become integers and the accumulator's
+          bit-width is a hard budget — and programmable bootstrapping is not free. Two invariants
+          therefore govern every module:</p>
+        <ul>
+          <li><strong>Plaintext search, simulated evaluation.</strong> The outer surrogate optimizer
+            and the evolutionary search run in plaintext. Candidate models are scored through
+            Concrete ML's simulation mode (<code>fhe="simulate"</code>), which reproduces
+            quantisation loss and Programmable Bootstrapping (PBS) noise without paying
+            encrypted-execution latency during cross-validation.</li>
+          <li><strong>Strict client/server split.</strong> A pipeline is partitioned at the FHE
+            boundary into a <code>client_preprocessor</code> (all steps <code>pipeline[:-1]</code>,
+            arbitrary scikit-learn) and an <code>fhe_estimator</code> (<code>pipeline[-1]</code>,
+            compilable by Concrete ML). Nothing else may cross the boundary; the server never sees
+            plaintext features.</li>
+        </ul>
+        <p>Three modes are never conflated — every accuracy or latency number names which one
+          produced it:</p>
+        <table>
+          <thead><tr><th>mode</th><th>what it is</th><th>what it is not</th></tr></thead>
+          <tbody>
+            <tr><td><code>fhe="disable"</code> / <code>predict_clear</code></td>
+              <td>the unquantised model in plaintext</td>
+              <td>not what the server computes</td></tr>
+            <tr><td><code>fhe="simulate"</code> / <code>predict_simulate</code></td>
+              <td>the compiled circuit replayed without encryption</td>
+              <td>not an encrypted execution, and its agreement with one is not guaranteed</td></tr>
+            <tr><td><code>fhe="execute"</code> / <code>predict_fhe</code></td>
+              <td>real TFHE evaluation under keys</td>
+              <td>not a proof of cryptographic correctness — only of this circuit on these rows</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="cards">
+        <div class="card">
+          <div class="k">search</div>
+          <h3>FHE-aware search</h3>
+          <p>Estimator allow-list with a structural FHE contract, an FHE search space, simulation-scored
+            CV, circuit profile and objective, and <code>FHESurrogateSearch</code> / <code>FHEAML</code>
+            over SKSurrogate's optimisation core.</p>
+        </div>
+        <div class="card">
+          <div class="k">compilation</div>
+          <h3>Compilation and verification</h3>
+          <p>Calibration inputset with bounds and coverage, compile provenance (transformed-inputset
+            SHA-256, circuit profile), and a plaintext / simulated / encrypted decision gate with two
+            keygens.</p>
+        </div>
+        <div class="card">
+          <div class="k">bundles</div>
+          <h3><code>.hebundle</code> and registry</h3>
+          <p>Schema-v2 manifest with per-artifact SHA-256 checksums, a recompilation hook, and a registry
+            that refuses to promote a circuit compiled for another
+            <code>os</code>/<code>arch</code>/<code>device</code>.</p>
+        </div>
+        <div class="card">
+          <div class="k">explainability</div>
+          <h3>Explainability and fidelity</h3>
+          <p>Simulation-backed permutation importance, PDP/ALE, Sobol/Morris/δ sensitivity, conformal
+            intervals, nested CV and float-vs-simulated fidelity reports.</p>
+        </div>
+        <div class="card">
+          <div class="k">serving</div>
+          <h3>Encrypted serving runtime</h3>
+          <p>Client crypto SDK, server FHE runtime, framed ciphertext protocol, a FastAPI host, and a
+            hybrid multi-segment runtime with key policy — the server receives ciphertexts and public
+            evaluation keys only.</p>
+        </div>
+        <div class="card">
+          <div class="k">federation</div>
+          <h3>Federation</h3>
+          <p>Restricted <code>.modelcard</code> import, plaintext aggregation with optional one-shot
+            Gaussian DP, a client CLI, <code>.hepayloads</code> and evaluation-key caching.</p>
+        </div>
+        <div class="card">
+          <div class="k">control plane</div>
+          <h3>Control plane, Web UI and MCP server</h3>
+          <p>FastAPI control plane (datasets/EDA, search jobs, compile, gates, registry, keys, inference,
+            projects), a React/Vite SPA, and an MCP server exposing local artifacts and control-plane
+            tools.</p>
+        </div>
+        <div class="card">
+          <div class="k">interop</div>
+          <h3>Rust export and TFHE-rs gate</h3>
+          <p>A generated Rust crate export and a TFHE-rs radix-format gate — generated, never compiled
+            here; TFHE-rs interoperability is blocked upstream.</p>
+        </div>
+      </div>
+
+      <div class="prose">
+        <h2>Measured snapshot</h2>
+        <p>Three rows transcribed verbatim from the suite the repository ships — accuracy in the
+          simulated, clear and float modes, circuit counters, and per-row latency from the real
+          client/server round trip:</p>
+        <table>
+          <thead><tr><th>model (breast_cancer)</th><th class="num">acc sim</th>
+            <th class="num">acc clear</th><th class="num">acc float</th><th class="num">PBS</th>
+            <th class="num">bit width</th><th class="num">compile s</th>
+            <th class="num">keygen s</th><th class="num">ct bytes/row</th>
+            <th class="num">eval s/row</th></tr></thead>
+          <tbody>
+            <tr><td>LogisticRegression</td><td class="num">0.9790</td><td class="num">0.9790</td>
+              <td class="num">0.9790</td><td class="num">0</td><td class="num">10</td>
+              <td class="num">0.0820</td><td class="num">0.0030</td><td class="num">984</td>
+              <td class="num">0.0140</td></tr>
+            <tr><td>DecisionTreeClassifier</td><td class="num">0.9161</td><td class="num">0.9161</td>
+              <td class="num">0.9161</td><td class="num">43</td><td class="num">6</td>
+              <td class="num">0.4760</td><td class="num">0.5120</td><td class="num">984</td>
+              <td class="num">0.4750</td></tr>
+            <tr><td>XGBClassifier</td><td class="num">0.9580</td><td class="num">0.9580</td>
+              <td class="num">0.9580</td><td class="num">220</td><td class="num">6</td>
+              <td class="num">0.4940</td><td class="num">0.5250</td><td class="num">984</td>
+              <td class="num">0.4445</td></tr>
+          </tbody>
+        </table>
+        <p style="font-size:12.5px;color:var(--faint)">Source:
+          <code>benchmarks/p8_suite.md</code> on <code>concrete-ml 1.9.0</code> /
+          <code>concrete-python 2.10.0</code>; a small three-dataset suite (breast_cancer, wine, iris),
+          not a claim of encrypted-mode equality beyond the verification gate.</p>
+
+        <h2>Quick start (source install)</h2>
+        <p>There is no PyPI package yet; build the pinned stack from source. CPython 3.11 is the
+          reference interpreter (<code>concrete-ml</code> 1.9 declares
+          <code>&gt;=3.8.1,&lt;13</code>) and <code>concrete-python</code> 2.10.0 publishes
+          <code>manylinux_2_28</code> x86_64 wheels only, so the environment is
+          <strong>linux/amd64</strong>.</p>
+        <pre><code>git clone https://github.com/mghasemi/HESurrogate.git
+cd HESurrogate
+uv venv --python 3.11 .venv
+uv pip install --python .venv/bin/python -r requirements-dev.txt
+uv pip install --python .venv/bin/python -e . --no-deps</code></pre>
+        <p>Optional: the default <code>torch==2.3.1</code> wheel is the CUDA build and drags in about
+          2.8 GB of <code>nvidia-*</code> packages that FHE execution never touches. The CPU wheel is
+          equivalent for Concrete ML and cuts the environment from ~6.2 GB to ~2.2 GB:</p>
+        <pre><code>uv pip install --python .venv/bin/python --index-url https://download.pytorch.org/whl/cpu \
+    --reinstall-package torch torch==2.3.1</code></pre>
+        <p>Partition a pipeline at the FHE boundary, fit, compile and inspect the simulated claim:</p>
+        <pre><code>from sklearn.preprocessing import StandardScaler
+from hesurrogate.adapters.catalog import get_fhe_estimator
+from hesurrogate.core.split import SplitFHEPipeline
+
+pipe = SplitFHEPipeline([
+    ("scaler", StandardScaler()),                                      # client, plaintext
+    ("estimator", get_fhe_estimator("LogisticRegression", n_bits=4)),  # server, FHE
+])
+pipe.fit(X_train, y_train)
+pipe.compile(X_calibration)      # needs binutils (ld)
+pipe.predict_simulate(X_test)    # compiled circuit, simulated PBS noise, not encrypted
+pipe.fhe_summary()               # JSON-safe telemetry: bits, p_error, calibration fingerprint</code></pre>
+        <p><code>compile()</code> shells out to the system linker
+          (<code>ld --shared</code>), so <code>binutils</code> must be installed wherever compilation
+          happens. If your shell exports a <code>PYTHONPATH</code> from another environment it shadows
+          the venv; run project code as <code>env -u PYTHONPATH ./.venv/bin/python …</code>. Full
+          instructions: <a href="https://hesurrogate.readthedocs.io/en/latest/guides/installation.html" target="_blank" rel="noopener">installation guide ↗</a>.</p>
+
+        <h2>Status and limits</h2>
+        <ul>
+          <li><strong>Pre-release.</strong> Version <code>0.1.0.dev0</code>; no PyPI release, no Docker
+            registry image and no git tag or release.</li>
+          <li><strong>Platform.</strong> Linux <code>amd64</code> only; <code>linux/arm64</code> images
+            and TFHE-rs interoperability are blocked upstream.</li>
+          <li><strong>Excluded from the server runtime by design:</strong> live drift monitoring on
+            encrypted traffic, encrypted general retraining, heterogeneous stacking ensembles, and
+            recursive encrypted forecasting.</li>
+          <li><strong>Benchmark caveat.</strong> The snapshot above is a three-dataset suite. The
+            quantised <code>BrevitasQATClassifier</code> rows compile and simulate but fail to bundle
+            on this stack (ctypes pickling) — recorded as failures in
+            <code>benchmarks/p8_suite.json</code>, not silently dropped.</li>
+          <li><strong>Tests.</strong> 506 fast-tier, 17 Tier-2, 523 collected.</li>
+          <li><strong>Source.</strong> <a href="https://github.com/mghasemi/HESurrogate" target="_blank" rel="noopener">Repository README ↗</a> ·
+            <a href="https://hesurrogate.readthedocs.io/en/latest/architecture.html" target="_blank" rel="noopener">Architecture and invariants ↗</a>.</li>
+        </ul>
+
+        <h2>Sister project</h2>
+        <p>HESurrogate shares its optimisation core with <a href="@HOME@">SKSurrogate</a> —
+          surrogate-assisted search, evolutionary pipeline design and reproducible manifests.
+          SKSurrogate's <a href="https://sksurrogate.readthedocs.io/en/stable/intro.html" target="_blank" rel="noopener">documentation ↗</a>
+          covers the search loop, evaluation and benchmarks; this page covers only what changes at the
+          FHE boundary.</p>
+      </div>'''
+    return (body.replace("@CRUMB@", crumb(rel, "hesurrogate"))
+                .replace("@HOME@", L(rel, "/")))
+
+
 PAGES = [
     dict(path="quickstart", title="SKSurrogate in five minutes — SKSurrogate",
          desc="Install SKSurrogate, run a surrogate-guided search over an SVM's hyperparameters, and switch to automatic pipeline design with AML — from the project readme.",
@@ -1540,4 +1754,14 @@ PAGES = [
     dict(path="vs-optuna", title="SKSurrogate vs Optuna and skopt",
          desc="How SKSurrogate compares with Optuna and scikit-optimize on the criteria that decide an HPO tool. (Structural shell — copy pending.)",
          body=vs_optuna, name="SKSurrogate vs Optuna and skopt", noindex=True),
+    dict(path="hesurrogate",
+         title="HESurrogate — FHE-aware AutoML for Concrete ML models",
+         desc="FHE-aware analogue of SKSurrogate: surrogate-assisted search, compilation and verification, reproducible bundles and encrypted serving for Concrete ML.",
+         body=hesurrogate, name="HESurrogate", ogtype="website",
+         og_image="/assets/hesurrogate/social-preview.png", og_image_w=1280, og_image_h=640,
+         og_image_alt="HESurrogate — FHE-aware AutoML for Concrete ML models",
+         site_name="HESurrogate", favicon="assets/hesurrogate/favicon.svg",
+         logo_mark="assets/hesurrogate/mark.svg", brand_name="HESurrogate",
+         brand_href="./",
+         footer_version="hesurrogate v0.1.0.dev0 · pre-release · source install only"),
 ]
