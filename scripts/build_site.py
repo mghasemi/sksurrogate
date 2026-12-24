@@ -22,7 +22,6 @@ SITE = "https://sksurrogate.com"
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 NAV = [
-    ("/", "Product", False),
     ("/demo/", "Demo", False),
     ("/benchmarks/", "Benchmarks", False),
     ("/concepts/", "Concepts", False),
@@ -32,7 +31,6 @@ NAV = [
     ("/faq/", "FAQ", False),
     ("/cite/", "Cite", False),
     ("/about/", "About", False),
-    ("/hesurrogate/", "HESurrogate", False),
     ("https://sksurrogate.readthedocs.io/en/stable/intro.html", "Docs \u2197", True),
     ("https://github.com/mghasemi/sksurrogate", "GitHub \u2197", True),
 ]
@@ -91,6 +89,14 @@ HEADER_TPL = """<!doctype html>
 <link rel="icon" href="{favicon}" type="image/svg+xml">
 <link rel="apple-touch-icon" href="{rel}icons/icon-180.png">
 <link rel="stylesheet" href="{rel}assets/site.css?v={cssv}">
+<noscript><style>
+  .prodbtn{{display:none}}
+  .prodpanel{{position:static;width:auto;padding:0;border:0;background:none;box-shadow:none;
+    opacity:1;visibility:visible;transform:none;display:flex;align-items:center;gap:16px;flex-wrap:wrap}}
+  .prodpanel .lab{{display:block}}
+  .prodpanel hr,.prodpanel .pdesc,.prodpanel .cur,.prodpanel .pmark{{display:none}}
+  .prodpanel a{{padding:0;background:none}}
+</style></noscript>
 {jsonld}</head>
 <body class="sub">
 
@@ -112,13 +118,119 @@ HEADER_TPL = """<!doctype html>
   <span>© 2019–2026 Mehdi Ghasemi · MIT licence</span>
   <span>{footer_version}</span>
 </div>
+<script src="{rel}assets/site.js" defer></script>
 {scripts}</body>
 </html>
 """
 
 
-def nav_html(rel):
-    out = []
+HE_TPL = """<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{title}</title>
+<meta name="description" content="{desc}">
+{robots}<link rel="canonical" href="{site}{path}">
+<meta property="og:site_name" content="{site_name}">
+<meta property="og:locale" content="en_US">
+<meta property="og:type" content="{ogtype}">
+<meta property="og:url" content="{site}{path}">
+<meta property="og:title" content="{title}">
+<meta property="og:description" content="{desc}">
+<meta property="og:image" content="{og_image}">
+<meta property="og:image:width" content="{og_image_w}">
+<meta property="og:image:height" content="{og_image_h}">
+<meta property="og:image:alt" content="{og_image_alt}">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="{og_image}">
+<link rel="icon" href="{favicon}" type="image/svg+xml">
+<link rel="apple-touch-icon" href="{rel}icons/icon-180.png">
+<link rel="stylesheet" href="{rel}assets/site.css?v={cssv}">
+<noscript><style>
+  .prodbtn{{display:none}}
+  .prodpanel{{position:static;width:auto;padding:0;border:0;background:none;box-shadow:none;
+    opacity:1;visibility:visible;transform:none;display:flex;align-items:center;gap:16px;flex-wrap:wrap}}
+  .prodpanel .lab{{display:block}}
+  .prodpanel hr,.prodpanel .pdesc,.prodpanel .cur,.prodpanel .pmark{{display:none}}
+  .prodpanel a{{padding:0;background:none}}
+</style></noscript>
+{jsonld}</head>
+<body class="he">
+
+<div class="strip">
+  <div><b>hesurrogate v0.1.0.dev0</b> · pre-release · MIT licence · CPython 3.11 · linux/amd64</div>
+  <nav>
+    <a href="https://hesurrogate.readthedocs.io/en/latest/guides/installation.html" target="_blank" rel="noopener">Installation ↗</a>
+    <a href="https://hesurrogate.readthedocs.io/en/latest/" target="_blank" rel="noopener">Documentation ↗</a>
+  </nav>
+</div>
+
+<header class="hebar">
+  <a class="brand" href="{brand_href}"><img src="{logo_mark}" alt="" width="26" height="26">{brand_name}</a>
+  <nav>
+{nav}
+    <a href="#modes">Modes</a>
+    <a href="#snapshot">Measured</a>
+    <a href="https://hesurrogate.readthedocs.io/en/latest/" target="_blank" rel="noopener">Docs ↗</a>
+    <a href="https://github.com/mghasemi/HESurrogate" target="_blank" rel="noopener">GitHub ↗</a>
+  </nav>
+  <a class="btn" href="#quickstart">Quick start</a>
+</header>
+
+<main>
+{body}
+</main>
+
+{footer}
+<div class="footline">
+  <span>© 2019–2026 Mehdi Ghasemi · MIT licence</span>
+  <span>{footer_version}</span>
+</div>
+<script src="{rel}assets/site.js" defer></script>
+{scripts}</body>
+</html>
+"""
+
+
+SK_PMARK = ('<svg class="pmark" viewBox="0 0 120 132" fill="none" aria-hidden="true"><defs>'
+            '<linearGradient id="skm" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8AA5FF"/>'
+            '<stop offset=".42" stop-color="#5B7CFA"/><stop offset=".72" stop-color="#4FB3BF"/>'
+            '<stop offset="1" stop-color="#E07A3C"/></linearGradient></defs>'
+            '<g stroke="url(#skm)" stroke-width="9"><ellipse cx="60" cy="14" rx="40" ry="10.4"/>'
+            '<ellipse cx="60" cy="29.8" rx="35.4" ry="9.2"/><ellipse cx="60" cy="45.6" rx="31.2" ry="8.1"/>'
+            '<ellipse cx="60" cy="61.4" rx="27.3" ry="7.1"/><ellipse cx="60" cy="77.2" rx="23.6" ry="6.1"/>'
+            '<ellipse cx="60" cy="93" rx="20.3" ry="5.3"/></g><circle cx="60" cy="120" r="9" fill="#E07A3C"/></svg>')
+
+
+def prod_html(rel, current="sk"):
+    """Products switcher: SKSurrogate (default) + HESurrogate."""
+    sk_attr = ' aria-current="page"' if (current != "he" and rel == "") else (
+        ' aria-current="true"' if current != "he" else "")
+    he_attr = ' aria-current="page"' if current == "he" else ""
+    return (
+        '    <div class="prod" id="prod">\n'
+        '      <button class="prodbtn" id="prodbtn" type="button" aria-expanded="false" '
+        'aria-controls="prodpanel" aria-haspopup="true">Products'
+        '<svg class="chev" viewBox="0 0 8 8" aria-hidden="true" fill="none">'
+        '<path d="M1 2.6 4 5.8 7 2.6" stroke="currentColor" stroke-width="1.2" '
+        'stroke-linecap="round" stroke-linejoin="round"/></svg></button>\n'
+        '      <div class="prodpanel" id="prodpanel" aria-labelledby="prodbtn">\n'
+        '        <span class="lab">Products</span>\n'
+        '        <a href="%s#product"%s>%s<span><span class="pname">SKSurrogate'
+        '<span class="cur">current</span></span><span class="pdesc">scikit-learn tuner · '
+        'evidence attached</span></span></a>\n'
+        '        <hr>\n'
+        '        <a href="%shesurrogate/"%s><img class="pmark" src="%sassets/hesurrogate/mark.svg" alt="" width="17" height="17" loading="lazy">'
+        '<span><span class="pname">HESurrogate</span><span class="pdesc">FHE-aware AutoML · '
+        'pre-release</span></span></a>\n'
+        '      </div>\n'
+        '    </div>' % (rel, sk_attr, SK_PMARK, rel, he_attr, rel)
+    )
+
+
+def nav_html(rel, current="sk"):
+    out = [prod_html(rel, current)]
     for href, label, ext in NAV:
         if ext:
             out.append('    <a href="%s" target="_blank" rel="noopener">%s</a>' % (href, label))
@@ -144,6 +256,37 @@ def footer_html(rel):
     return "\n".join(blocks)
 
 
+def he_footer_html(rel):
+    return """<footer class="footer">
+  <div><h5>Project</h5><ul>
+    <li><a href="https://github.com/mghasemi/HESurrogate" target="_blank" rel="noopener">GitHub ↗</a></li>
+    <li><a href="https://hesurrogate.readthedocs.io/en/latest/" target="_blank" rel="noopener">Documentation ↗</a></li>
+    <li><a href="https://hesurrogate.readthedocs.io/en/latest/guides/installation.html" target="_blank" rel="noopener">Installation ↗</a></li>
+    <li><a href="https://hesurrogate.readthedocs.io/en/latest/architecture.html" target="_blank" rel="noopener">Architecture and invariants ↗</a></li>
+    <li><a href="https://hesurrogate.readthedocs.io/en/latest/guides/examples-and-benchmarks.html" target="_blank" rel="noopener">Examples and benchmarks ↗</a></li>
+  </ul></div>
+  <div><h5>Products</h5><ul>
+    <li><a href="%s">SKSurrogate</a></li>
+    <li><a href="%shesurrogate/">HESurrogate — this page</a></li>
+  </ul></div>
+  <div><h5>Maintainer</h5><ul>
+    <li><a href="https://mghasemi.net" target="_blank" rel="noopener">mghasemi.net ↗</a></li>
+    <li><a href="mailto:info@sksurrogate.com">info@sksurrogate.com</a></li>
+    <li><a href="https://orcid.org/0000-0002-9551-1780" target="_blank" rel="noopener">ORCID ↗</a></li>
+  </ul></div>
+  <div><h5>Status</h5><ul>
+    <li>v0.1.0.dev0 · pre-release</li>
+    <li>Source install only</li>
+    <li>linux/amd64</li>
+    <li>Concrete ML 1.9.0</li>
+  </ul></div>
+  <div class="ledecol"><h5>hesurrogate</h5>
+    <p>A Concrete-ecosystem analogue of SKSurrogate for privacy-preserving AutoML: plaintext
+      search, simulated scoring, compiled circuits and an encrypted serving runtime.</p>
+  </div>
+</footer>""" % (rel, rel)
+
+
 def rel_for(path):
     """'../' per directory level: /quickstart/ lives at quickstart/index.html."""
     depth = len([p for p in path.strip("/").split("/") if p])
@@ -165,6 +308,7 @@ def css_version():
 # SKSurrogate value the template used to hard-code; only a page that passes an
 # override (currently /hesurrogate/) renders a different identity.
 PAGE_DEFAULTS = dict(
+    layout="sub",
     og_image="/assets/og-card.png",
     og_image_w=1200,
     og_image_h=630,
@@ -189,10 +333,14 @@ def write_page(path, title, desc, body_fn, ogtype="article", jsonld="",
     og_image = opts["og_image"]
     if og_image.startswith("/"):
         og_image = SITE + og_image
-    html = HEADER_TPL.format(
+    he = opts["layout"] == "he"
+    tpl = HE_TPL if he else HEADER_TPL
+    html = tpl.format(
         title=title, desc=desc, site=SITE, path=path, rel=rel, ogtype=ogtype,
         robots=('<meta name="robots" content="noindex">\n' if noindex else ""),
-        jsonld=jsonld, nav=nav_html(rel), footer=footer_html(rel),
+        jsonld=jsonld,
+        nav=prod_html(rel, current="he") if he else nav_html(rel),
+        footer=he_footer_html(rel) if he else footer_html(rel),
         body=body_fn(rel), scripts=scripts, cssv=css_version(),
         og_image=og_image, og_image_w=opts["og_image_w"], og_image_h=opts["og_image_h"],
         og_image_alt=opts["og_image_alt"], site_name=opts["site_name"],

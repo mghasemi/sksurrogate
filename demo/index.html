@@ -20,7 +20,15 @@
 <meta name="twitter:image" content="https://sksurrogate.com/assets/og-card.png">
 <link rel="icon" href="../assets/mark.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="../icons/icon-180.png">
-<link rel="stylesheet" href="../assets/site.css?v=eb0e856f">
+<link rel="stylesheet" href="../assets/site.css?v=9c85bf42">
+<noscript><style>
+  .prodbtn{display:none}
+  .prodpanel{position:static;width:auto;padding:0;border:0;background:none;box-shadow:none;
+    opacity:1;visibility:visible;transform:none;display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+  .prodpanel .lab{display:block}
+  .prodpanel hr,.prodpanel .pdesc,.prodpanel .cur,.prodpanel .pmark{display:none}
+  .prodpanel a{padding:0;background:none}
+</style></noscript>
 <script type="application/ld+json">
 {"@context":"https://schema.org","@type":"WebPage","@id":"https://sksurrogate.com/demo/","url":"https://sksurrogate.com/demo/","name":"See it run: three executed notebooks","isPartOf":{"@id":"https://sksurrogate.com/#website"}}
 </script>
@@ -30,7 +38,15 @@
 <header class="topbar">
   <a class="brand" href="../"><img src="../assets/mark.svg" alt="">SKSurrogate</a>
   <nav>
-    <a href="../">Product</a>
+    <div class="prod" id="prod">
+      <button class="prodbtn" id="prodbtn" type="button" aria-expanded="false" aria-controls="prodpanel" aria-haspopup="true">Products<svg class="chev" viewBox="0 0 8 8" aria-hidden="true" fill="none"><path d="M1 2.6 4 5.8 7 2.6" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      <div class="prodpanel" id="prodpanel" aria-labelledby="prodbtn">
+        <span class="lab">Products</span>
+        <a href="../#product" aria-current="true"><svg class="pmark" viewBox="0 0 120 132" fill="none" aria-hidden="true"><defs><linearGradient id="skm" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8AA5FF"/><stop offset=".42" stop-color="#5B7CFA"/><stop offset=".72" stop-color="#4FB3BF"/><stop offset="1" stop-color="#E07A3C"/></linearGradient></defs><g stroke="url(#skm)" stroke-width="9"><ellipse cx="60" cy="14" rx="40" ry="10.4"/><ellipse cx="60" cy="29.8" rx="35.4" ry="9.2"/><ellipse cx="60" cy="45.6" rx="31.2" ry="8.1"/><ellipse cx="60" cy="61.4" rx="27.3" ry="7.1"/><ellipse cx="60" cy="77.2" rx="23.6" ry="6.1"/><ellipse cx="60" cy="93" rx="20.3" ry="5.3"/></g><circle cx="60" cy="120" r="9" fill="#E07A3C"/></svg><span><span class="pname">SKSurrogate<span class="cur">current</span></span><span class="pdesc">scikit-learn tuner · evidence attached</span></span></a>
+        <hr>
+        <a href="../hesurrogate/"><img class="pmark" src="../assets/hesurrogate/mark.svg" alt="" width="17" height="17" loading="lazy"><span><span class="pname">HESurrogate</span><span class="pdesc">FHE-aware AutoML · pre-release</span></span></a>
+      </div>
+    </div>
     <a href="../demo/">Demo</a>
     <a href="../benchmarks/">Benchmarks</a>
     <a href="../concepts/">Concepts</a>
@@ -40,7 +56,6 @@
     <a href="../faq/">FAQ</a>
     <a href="../cite/">Cite</a>
     <a href="../about/">About</a>
-    <a href="../hesurrogate/">HESurrogate</a>
     <a href="https://sksurrogate.readthedocs.io/en/stable/intro.html" target="_blank" rel="noopener">Docs ↗</a>
     <a href="https://github.com/mghasemi/sksurrogate" target="_blank" rel="noopener">GitHub ↗</a>
   </nav>
@@ -223,5 +238,6 @@
   <span>© 2019–2026 Mehdi Ghasemi · MIT licence</span>
   <span>sksurrogate v0.8.2 · scikit-learn-native</span>
 </div>
+<script src="../assets/site.js" defer></script>
 </body>
 </html>
