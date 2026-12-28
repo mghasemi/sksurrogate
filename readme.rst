@@ -453,6 +453,25 @@ Listed in the Python → General-Purpose ML section of
 `awesome-machine-learning <https://github.com/josephmisiti/awesome-machine-learning#python>`__
 since 2026-12-13, alongside Optuna, Optunity and sklearn-genetic-opt.
 
+Support and governance
+----------------------
+Where to get help, how to report a problem privately, and the rules contributors
+agree to. The links are absolute so they resolve both here and on PyPI:
+
+- `SUPPORT.md <https://github.com/mghasemi/sksurrogate/blob/master/SUPPORT.md>`_ —
+  where to ask, what a reproducible report contains, and how fast to expect a
+  response.
+- `SECURITY.md <https://github.com/mghasemi/sksurrogate/blob/master/SECURITY.md>`_ —
+  supported versions and the private route for vulnerability reports. Please do not
+  open a public issue for a suspected vulnerability.
+- `CODE_OF_CONDUCT.md <https://github.com/mghasemi/sksurrogate/blob/master/CODE_OF_CONDUCT.md>`_ —
+  Contributor Covenant 2.1 with the enforcement ladder and the reporting address.
+- `CONTRIBUTING.md <https://github.com/mghasemi/sksurrogate/blob/master/CONTRIBUTING.md>`_ —
+  what a change must ship before it is reviewed.
+
+Supported platforms: Python 3.10 or newer (CI covers 3.10–3.13) and
+scikit-learn 1.5 or newer.
+
 License
 ================
 This code is distributed under `MIT license <https://en.wikipedia.org/wiki/MIT_License>`_:

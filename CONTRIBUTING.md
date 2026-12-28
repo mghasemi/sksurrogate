@@ -44,5 +44,13 @@ plane on top. Contributions are judged on **evidence**, not on feature count.
 - Does an explanation state its quantity, provenance and reconstruction status?
   `api/explanations.py` documents the contract.
 
+## Community, support and reporting
+
+- Where to ask, and what to expect back: [SUPPORT.md](SUPPORT.md).
+- Suspected vulnerabilities go to the private route in [SECURITY.md](SECURITY.md) —
+  never to a public issue.
+- Participation is covered by the [Code of Conduct](CODE_OF_CONDUCT.md); reports go
+  to the address named there.
+
 Internal design notes and plans are not part of this repository's public
 history; they live in `dev-notes/` or outside the tree.
