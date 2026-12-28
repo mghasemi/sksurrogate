@@ -2,9 +2,9 @@
 
 ## Getting help
 
-- **Documentation:** start with the project documentation linked from the repository README (`readme.rst`), including the examples in the `examples/` directory.
-- **Bug reports and feature requests:** open an issue in this repository. Please search the existing issues first to avoid duplicates.
-- **Questions about usage:** open an issue describing what you are trying to do, what you expected, and what happened instead.
+- **Documentation:** start with the [SKSurrogate documentation](https://sksurrogate.readthedocs.io/en/latest/) — quickstart, API reference, walkthroughs and the search contract — and the examples in the `examples/` directory.
+- **Bug reports and feature requests:** open an issue in this repository. Blank issues are disabled, so pick a template: *Bug report* for something that misbehaves, *Feature request* for a capability you are missing, *Benchmark disagreement* for a dispute about a published comparison. Please search the existing issues first to avoid duplicates.
+- **Questions about usage:** start from the [documentation](https://sksurrogate.readthedocs.io/en/latest/) and the `examples/` walkthroughs. There is no question template; if the docs do not answer it, open a *Feature request* saying what you tried to do and what was unclear — that is also how documentation gaps get tracked.
 - **Security vulnerabilities:** do not open a public issue; follow [SECURITY.md](SECURITY.md) instead.
 - **Contributing:** see [CONTRIBUTING.md](CONTRIBUTING.md), and please follow the [Code of Conduct](CODE_OF_CONDUCT.md).
 
