@@ -21,9 +21,21 @@ scikit-learn 1.5 or newer.
 
 Please do **not** open a public issue for a suspected security vulnerability.
 
-Report it privately by email to the maintainer address published in `setup.py`: mehdi.ghasemi@gmail.com.
+**Preferred — GitHub private vulnerability reporting.** Open the repository's
+*Security and quality* tab and choose *Report a vulnerability*, or use the
+[report form](https://github.com/mghasemi/sksurrogate/security/advisories/new)
+directly. The repository has this feature enabled, so anyone can use it.
 
-Please include:
+The report is hidden from the public, but it is not a note to one inbox: GitHub shows
+it to the repository's maintainers and security managers, adds the reporter as a
+collaborator on a draft security advisory, and offers a *temporary private fork* if
+the reporter wants to prepare a fix. The advisory is published once a patched release
+is available, so the details stay private in the meantime.
+
+**Fallback — email.** If you cannot use GitHub, write to the maintainer address
+published in `setup.py`: [mehdi.ghasemi@gmail.com](mailto:mehdi.ghasemi@gmail.com).
+
+Either way, please include:
 
 - the sksurrogate version and your Python version;
 - a description of the vulnerability and its impact;

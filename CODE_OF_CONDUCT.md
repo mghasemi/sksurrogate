@@ -22,7 +22,18 @@ This Code of Conduct applies within all community spaces, and also when an indiv
 
 ## Enforcement
 
-Instances of abusive, harassing, or otherwise unacceptable behavior may be reported to the maintainer address published in `setup.py`: mehdi.ghasemi@gmail.com. All complaints will be reviewed and investigated promptly and fairly, and the privacy and security of the reporter will be respected.
+Instances of abusive, harassing, or otherwise unacceptable behavior may be reported
+to the maintainer address published in `setup.py`:
+[mehdi.ghasemi@gmail.com](mailto:mehdi.ghasemi@gmail.com). Do **not** file a conduct
+report as a public issue — the report itself would be the first casualty.
+
+For behavior that happens inside GitHub — comments, reviews, issues, pull requests —
+[GitHub's *Report abuse* form](https://github.com/contact/report-abuse) is an
+alternative route, and the fastest one when the account itself is the problem: GitHub
+can act on the account, which this project's maintainer cannot.
+
+All complaints will be reviewed and investigated promptly and fairly, and the privacy
+and security of the reporter will be respected.
 
 ## Enforcement Guidelines
 
