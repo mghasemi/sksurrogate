@@ -2,14 +2,20 @@
 
 ## Supported Versions
 
-Security fixes are applied to the latest released version of sksurrogate. Older releases are not maintained separately; please upgrade to the latest release before reporting an issue, and include the exact version you tested.
+Security fixes are applied to the **current release** only — the version published
+on [PyPI](https://pypi.org/project/sksurrogate/). A fix ships as a patch release on
+that release's line; older minor releases are not maintained separately and do not
+receive backports. Please upgrade to the current release before reporting an issue,
+and include the exact version you tested.
 
 | Version | Supported |
 | --- | --- |
-| Latest release | Yes |
+| Current release on PyPI | Yes |
+| Previous minor releases | No |
 | Older releases | No |
 
-sksurrogate requires Python 3.10 or newer (see `setup.py`).
+sksurrogate requires Python 3.10 or newer (see `setup.py`; CI covers 3.10–3.13) and
+scikit-learn 1.5 or newer.
 
 ## Reporting a Vulnerability
 
@@ -24,4 +30,16 @@ Please include:
 - steps or a minimal example that reproduces it, if you can share one safely;
 - any suggested fix, if you have one.
 
-You can expect an acknowledgement once the report has been reviewed. Please give the maintainer a reasonable opportunity to investigate and release a fix before disclosing the issue publicly. If a report is accepted, the fix will be released in a new version and noted in the changelog; if it is declined, you will be told why.
+## What to expect
+
+- **Acknowledgement** within 5 business days.
+- **Initial assessment** — severity and whether the report is in scope — within
+  14 days.
+- **Fix or a written status update** within 90 days.
+
+Please give the maintainer that window to investigate and release a fix before
+disclosing the issue publicly. If a report is accepted, the fix is released in a
+new patch version and noted in the changelog; if it is declined, you will be told
+why. If no acknowledgement arrives within 5 business days, resend to the same
+address with `[SECURITY][resend]` in the subject: this project has a single
+maintainer, so mail can be missed — it is not being deliberately ignored.
